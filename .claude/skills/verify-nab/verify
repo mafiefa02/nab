@@ -7,6 +7,7 @@ export NAB_VERIFY_STATE="$HOME/Library/Caches/nab-verify"
 state="$NAB_VERIFY_STATE"
 harness="$state/harness"
 app="$state/Nab.app"
+history="$HOME/Library/Application Support/com.mafiefa.nab.verify"  # only the test copy uses this
 backup="$state/clipboard.plist"        # written by a run
 outer="$state/clipboard-proof.plist"   # written by prove-restore
 export NAB_VERIFY_OUT="$repo/.build/verify/shots"
@@ -14,7 +15,7 @@ mkdir -p "$state" && chmod 700 "$state"
 
 usage() {
   cat <<TXT
-usage: verify [--out DIR] doctor | run [area editor windows keyboard menu] | prove-restore | recover | clean
+usage: verify [--out DIR] doctor | run [area editor windows keyboard menu history settings] | prove-restore | recover | clean
 TXT
   exit 64
 }
@@ -60,6 +61,7 @@ run() {
   "$harness" doctor || exit 2
   build_app
   defaults delete com.mafiefa.nab.verify > /dev/null 2>&1
+  rm -rf "$history"
   mkdir -p "$NAB_VERIFY_OUT"
 
   "$harness" run "$@" &
@@ -73,6 +75,7 @@ run() {
   if [ -e "$backup" ]; then "$harness" restore "$backup" && echo "clipboard restored after a crash"; fi
   stop_leftover_app
   defaults delete com.mafiefa.nab.verify > /dev/null 2>&1
+  rm -rf "$history"
   trap - INT TERM HUP
   return $code
 }

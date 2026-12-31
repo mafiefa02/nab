@@ -258,8 +258,11 @@ private var heldKeys: Set<Int> = []
 private var heldButton: CGPoint?
 
 /// Test input may only be sent while we are the app in front, so none of it can reach the operator's apps.
+/// Our Nab comes to the front only when it opens a window of its own, so scenarios say when that is.
+var nabMayBeInFront = false
 private func requireFront() throws {
-    guard NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid() else {
+    let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
+    guard front == getpid() || nabMayBeInFront && front == app?.processIdentifier else {
         throw Abort("another app came to the front, so no more input is sent")
     }
 }
@@ -350,7 +353,76 @@ func overlays() -> Int {
     }
 }
 
+/// The frame of a normal window of our Nab, in top-left points.
+func nabWindow(_ title: String) -> CGRect? {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    let window = list.first {
+        $0[kCGWindowOwnerPID as String] as? pid_t == app?.processIdentifier && $0[kCGWindowName as String] as? String == title
+    }
+    return (window?[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
+}
+
+private let testCopy = "com.mafiefa.nab.verify"
+private let testStorage = URL.applicationSupportDirectory.appending(path: testCopy)
+
+/// Every scenario starts as a new user, with no settings and no pictures from the one before.
+private func forgetEverything() {
+    let defaults = Process()
+    defaults.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
+    defaults.arguments = ["delete", testCopy]
+    defaults.standardError = FileHandle.nullDevice // it complains when there is nothing to delete
+    try? defaults.run()
+    defaults.waitUntilExit()
+    try? FileManager.default.removeItem(at: testStorage)
+}
+
+/// The title of the window of our Nab that has the keyboard.
+func keyWindowTitle() -> String? {
+    guard let window = value(AXUIElementCreateApplication(app!.processIdentifier), "AXFocusedWindow") else { return nil }
+    return value(window as! AXUIElement, "AXTitle") as? String
+}
+
+/// What our Nab saved, oldest first.
+func savedPictures() -> [URL] {
+    let files = (try? FileManager.default.contentsOfDirectory(at: testStorage.appending(path: "Screenshots"), includingPropertiesForKeys: nil)) ?? []
+    return files.filter { $0.pathExtension == "png" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+}
+
+// MARK: Menu
+
+func value(_ element: AXUIElement, _ name: String) -> AnyObject? {
+    var result: CFTypeRef?
+    AXUIElementCopyAttributeValue(element, name as CFString, &result)
+    return result
+}
+func children(_ element: AXUIElement) -> [AXUIElement] { value(element, "AXChildren") as? [AXUIElement] ?? [] }
+func press(_ element: AXUIElement) { DispatchQueue.global().async { AXUIElementPerformAction(element, kAXPressAction as CFString) } }
+
+func menuBarItem() throws -> AXUIElement {
+    let process = AXUIElementCreateApplication(app!.processIdentifier)
+    guard let bar = value(process, "AXExtrasMenuBar"), let item = children(bar as! AXUIElement).first else {
+        throw Abort("Nab has no menu bar item")
+    }
+    return item
+}
+func openMenu(_ item: AXUIElement) -> [String] {
+    func titles() -> [String] { children(item).first.map(children)?.compactMap { value($0, "AXTitle") as? String }.filter { !$0.isEmpty } ?? [] }
+    press(item)
+    _ = waitUntil(2) { !titles().isEmpty }
+    pump(0.2)
+    return titles()
+}
+func choose(_ title: String) throws {
+    let item = try menuBarItem()
+    _ = openMenu(item)
+    guard let entry = children(item).first.map(children)?.first(where: { value($0, "AXTitle") as? String == title }) else {
+        throw Abort("the menu has no \(title)")
+    }
+    press(entry)
+}
+
 func launchApp() throws {
+    forgetEverything()
     let process = Process()
     process.executableURL = state.appendingPathComponent("Nab.app/Contents/MacOS/Nab")
     try process.run()

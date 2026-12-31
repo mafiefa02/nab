@@ -8,13 +8,15 @@ struct Scenario {
     let body: () async throws -> Void
 }
 
-let publicScenarios = ["area", "editor", "windows", "keyboard", "menu"]
+let publicScenarios = ["area", "editor", "windows", "keyboard", "menu", "history", "settings"]
 let scenarios: [String: Scenario] = [
     "area": Scenario(body: area),
     "editor": Scenario(body: editor),
     "windows": Scenario(covered: false, body: windows),
     "keyboard": Scenario(body: keyboard),
     "menu": Scenario(covered: false, launches: false, body: menu),
+    "history": Scenario(covered: false, body: history),
+    "settings": Scenario(covered: false, body: settings),
     // For prove-restore only.
     "_copy": Scenario(body: overwriteClipboard),
     "_broken": Scenario { try await overwriteClipboard(); throw Abort("broken on purpose") },
@@ -638,14 +640,6 @@ func keyboard() async throws {
 }
 
 func menu() async throws {
-    func value(_ element: AXUIElement, _ name: String) -> AnyObject? {
-        var result: CFTypeRef?
-        AXUIElementCopyAttributeValue(element, name as CFString, &result)
-        return result
-    }
-    func children(_ element: AXUIElement) -> [AXUIElement] { value(element, "AXChildren") as? [AXUIElement] ?? [] }
-    func press(_ element: AXUIElement) { DispatchQueue.global().async { AXUIElementPerformAction(element, kAXPressAction as CFString) } }
-
     // Take the shortcut before Nab starts, as another app would.
     var taken: EventHotKeyRef?
     RegisterEventHotKey(
@@ -655,31 +649,21 @@ func menu() async throws {
     defer { if let taken { UnregisterEventHotKey(taken) } }
     try launchApp()
 
-    let process = AXUIElementCreateApplication(app!.processIdentifier)
-    guard let bar = value(process, "AXExtrasMenuBar"), let item = children(bar as! AXUIElement).first else {
-        throw Abort("Nab has no menu bar item")
-    }
-    func titles() -> [String] { children(item).first.map(children)?.compactMap { value($0, "AXTitle") as? String }.filter { !$0.isEmpty } ?? [] }
-    func openMenu() -> [String] {
-        press(item)
-        _ = waitUntil(2) { !titles().isEmpty }
-        pump(0.2)
-        return titles()
-    }
+    let item = try menuBarItem()
     func closeMenu() throws { try key(kVK_Escape); pump(0.3); leakedKeys = 0 }
 
     let clash = "⇧⌘X is used by another app"
-    check(openMenu() == ["Capture", clash, "Launch at Login", "Quit Nab"], "the menu says the shortcut is taken")
+    check(openMenu(item) == ["Capture", clash, "Screenshots…", "Settings…", "Quit Nab"], "the menu says the shortcut is taken")
     try closeMenu()
     if let reference = taken { UnregisterEventHotKey(reference) }
     taken = nil
-    check(openMenu() == ["Capture", "Launch at Login", "Quit Nab"], "opening the menu claims a freed shortcut and drops the note")
+    check(openMenu(item) == ["Capture", "Screenshots…", "Settings…", "Quit Nab"], "opening the menu claims a freed shortcut and drops the note")
     try closeMenu()
     try open()
     try key(kVK_Escape)
     closes("and ⇧⌘X works without a relaunch")
 
-    _ = openMenu()
+    _ = openMenu(item)
     if let capture = children(item).first.map(children)?.first { press(capture) }
     check(waitUntil(2) { overlays() == 1 } != nil, "Capture in the menu opens the overlay")
     pump(0.1)
@@ -707,4 +691,176 @@ func menu() async throws {
     } else {
         note("SKIPPED the icon check: the menu bar has no room to show Nab's icon")
     }
+}
+
+/// Copies the selection and returns the exact bytes on the clipboard.
+func copySelection(blurring: Bool = false) throws -> Data? {
+    try open()
+    try drag(selection)
+    if blurring {
+        try key(kVK_ANSI_4)
+        try drag(CGRect(x: 450, y: 280, width: 300, height: 120))
+        try key(kVK_ANSI_1)
+    }
+    _ = try copied { try key(kVK_Return) }
+    return pasteboard.data(forType: .png)
+}
+
+/// Whether the frontmost app is back to being us, with no window of Nab left.
+func isBackWithUs() -> Bool {
+    waitUntil(2) { nabWindow("Screenshots") == nil && nabWindow("Settings") == nil
+        && NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid() } != nil
+}
+
+func openScreenshots() throws -> CGRect {
+    let start = Date()
+    try choose("Screenshots…")
+    guard waitUntil(3, { nabWindow("Screenshots") != nil
+        && NSWorkspace.shared.frontmostApplication?.processIdentifier == app?.processIdentifier }) != nil,
+        let frame = nabWindow("Screenshots") else { throw Abort("the screenshots window did not open") }
+    note("menu to window: \(Int(Date().timeIntervalSince(start) * 1000)) ms, of which 200 ms is waiting")
+    pump(0.5)
+    return frame
+}
+
+func history() async throws {
+    let first = try copySelection()
+    check(waitUntil(2) { savedPictures().count == 1 } != nil, "a copy is saved")
+    check(first != nil && (try? Data(contentsOf: savedPictures()[0])) == first, "the file is byte for byte what the clipboard got")
+
+    let blurred = try copySelection(blurring: true)
+    check(waitUntil(2) { savedPictures().count == 2 } != nil && blurred != first, "a blurred copy is saved")
+    check(savedPictures().last.flatMap { try? Data(contentsOf: $0) } == blurred, "with the blur already in it, exactly as copied")
+
+    try open()
+    try drag(selection)
+    try key(kVK_Escape)
+    closes("a cancelled capture closes")
+    pump(0.5)
+    check(savedPictures().count == 2, "and is not saved")
+
+    nabMayBeInFront = true
+    defer { nabMayBeInFront = false }
+    let frame = try openScreenshots()
+    try await save("history-window", frame)
+    try key(kVK_Space)
+    pump(0.4)
+    try await save("history-large", frame)
+    try key(kVK_Escape)
+    pump(0.1)
+    check(nabWindow("Screenshots") != nil, "Escape leaves the large view first")
+    let pictures = frame.insetBy(dx: 0, dy: 30).offsetBy(dx: 0, dy: 30)
+    let ringOnFirst = try await grab().cropping(to: pixels(pictures))
+    try key(kVK_RightArrow)
+    pump(0.2)
+    let ringOnSecond = try await grab().cropping(to: pixels(pictures))
+    check(difference(ringOnFirst, ringOnSecond, tolerance: 40) > 2000, "Right moves a ring that can be seen")
+    let again = try copied { try key(kVK_Return) }
+    check(again != nil && pasteboard.data(forType: .png) == first, "Right and Return copy the older picture, byte for byte")
+    check(isBackWithUs(), "Return closes the window and the app before it is in front again")
+    pump(0.5)
+    check(savedPictures().count == 2, "copying again saves no second file")
+
+    _ = try openScreenshots()
+    try key(kVK_Delete)
+    try key(kVK_ANSI_Z, .maskCommand)
+    pump(0.2)
+    try key(kVK_ANSI_W, .maskCommand)
+    check(isBackWithUs(), "⌘W closes the window")
+    pump(0.3)
+    check(savedPictures().count == 2, "⌘Z after a delete keeps the picture")
+
+    _ = try openScreenshots()
+    try key(kVK_Delete)
+    pump(0.2)
+    check(savedPictures().count == 2, "a deleted picture can still come back while the window is open")
+    try key(kVK_Escape)
+    check(isBackWithUs(), "Escape closes the window")
+    check(waitUntil(2) { savedPictures().count == 1 } != nil, "and then the file is gone")
+    check(savedPictures().first.flatMap { try? Data(contentsOf: $0) } == first, "and it was the selected one")
+
+    let own = try openScreenshots()
+    try key(kVK_ANSI_X, shortcut)
+    check(waitUntil(2) { overlays() == 1 } != nil, "a capture starts over Nab's own window")
+    pump(0.2)
+    try click(own.midX, own.maxY - 40)
+    pump(0.6)
+    let image = try copied { try key(kVK_Return) }
+    check(image?.width == Int(own.width * S) && image?.height == Int(own.height * S), "and that window can be picked, not the one behind it")
+
+    pump(0.3)
+    check(keyWindowTitle()?.hasPrefix("Screenshots") == true, "after that capture the keyboard is back in Nab's window")
+    try key(kVK_ANSI_H, .maskCommand)
+    check(isBackWithUs(), "⌘H hides Nab")
+    try open()
+    try key(kVK_Escape)
+    closes("a capture opens and closes while Nab is hidden")
+    pump(0.3)
+    check(nabWindow("Screenshots") == nil, "and does not bring the window back")
+    leakedKeys = 0
+}
+
+func settings() async throws {
+    _ = try copySelection()
+    check(waitUntil(2) { savedPictures().count == 1 } != nil, "a copy is saved")
+
+    nabMayBeInFront = true
+    defer { nabMayBeInFront = false }
+    _ = try openScreenshots()
+    try key(kVK_ANSI_Comma, .maskCommand)
+    guard waitUntil(2, { nabWindow("Settings") != nil }) != nil, let frame = nabWindow("Settings") else { throw Abort("⌘, did not open the settings") }
+    pump(0.4)
+    try await save("settings-window", frame)
+
+    let new: CGEventFlags = [.maskControl, .maskAlternate, .maskCommand]
+    try key(kVK_Space)
+    pump(0.2)
+    try key(kVK_ANSI_W, .maskCommand)
+    pump(0.2)
+    check(nabWindow("Settings") != nil, "while recording, ⌘W is refused and closes nothing")
+    try key(kVK_ANSI_K, new)
+    pump(0.3)
+    check(overlays() == 0, "recording new keys does not start a capture")
+    try key(kVK_ANSI_K, new)
+    check(waitUntil(2) { overlays() == 1 } != nil, "the new shortcut works at once")
+    try key(kVK_Escape)
+    closes("and Escape cancels that capture")
+
+    // Down to "Keep screenshots for", then from "1 month" to "Don't keep".
+    pump(0.2)
+    try key(kVK_DownArrow)
+    try key(kVK_Space)
+    pump(0.4)
+    try key(kVK_DownArrow)
+    try key(kVK_Return)
+    pump(0.8)
+    check(savedPictures().count == 1, "nothing is deleted before the question is answered")
+    try await save("settings-delete", frame.insetBy(dx: -30, dy: -60))
+    try key(kVK_Return)
+    pump(0.6)
+    check(savedPictures().count == 1, "Return again deletes nothing, because it cancels")
+    try key(kVK_Space)
+    pump(0.4)
+    try key(kVK_DownArrow)
+    try key(kVK_Return)
+    pump(0.8)
+    try key(kVK_Delete, .maskCommand)
+    check(waitUntil(2) { savedPictures().isEmpty } != nil, "Don't keep deletes what was saved, after ⌘⌫")
+    pump(0.3)
+    try key(kVK_Escape)
+    pump(0.2)
+    try await save("history-not-kept", nabWindow("Screenshots") ?? .zero)
+    try key(kVK_Escape)
+    check(isBackWithUs(), "Escape closes both windows, one after the other")
+
+    try key(kVK_ANSI_X, shortcut)
+    pump(0.5)
+    check(overlays() == 0, "the old shortcut does nothing")
+    try key(kVK_ANSI_K, new)
+    check(waitUntil(2) { overlays() == 1 } != nil, "the new one still works")
+    try drag(selection)
+    check(try copied { try key(kVK_Return) } != nil, "and copies")
+    pump(0.6)
+    check(savedPictures().isEmpty, "without saving")
+    leakedKeys = 0 // the old shortcut reached us, as it should
 }

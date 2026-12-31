@@ -1,6 +1,6 @@
 # Menu bar item
 
-A menu with Capture, Launch at Login and Quit. The icon turns into a tick after copying.
+A menu with Capture, Screenshots, Settings and Quit. The icon turns into a tick after copying.
 
 ## Sub-features
 - `taken`: a note when another app holds ⇧⌘X
@@ -18,4 +18,4 @@ Preconditions: none beyond the doctor. The harness takes ⇧⌘X itself before i
 ## Gotchas
 - The note only appears when the other app asked for exclusive use. Otherwise both apps react.
 - If the menu bar has no room for the icon, the `tick` check prints SKIPPED. Report it as not run.
-- Launch at Login is never clicked.
+- Launch at login is in the settings window. No scenario touches it.

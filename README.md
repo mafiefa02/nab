@@ -1,6 +1,6 @@
 # Nab
 
-A small Mac app for screenshots. Press **⇧⌘X**, pick a window, an area or the whole screen, mark it up, and press **Return** to copy it. It lives in the menu bar and saves no files.
+A small Mac app for screenshots. Press **⇧⌘X**, pick a window, an area or the whole screen, mark it up, and press **Return** to copy it. It lives in the menu bar and keeps what you copied, so you can copy it again.
 
 ## Use
 
@@ -34,6 +34,26 @@ Click a text to edit it, or drag it to move it. To pick a new area, drag outside
 
 Blur paints solid blocks over the area. Their colour comes from just outside it, so nothing of what was there is left in the copy.
 
+## Past screenshots
+
+Choose **Screenshots…** in the Nab menu, or open Nab again from Spotlight.
+
+| Key | |
+| --- | --- |
+| Arrows | Select. Add ⇧ for more, or ⌘A for all |
+| Return or ⌘C | Copy and close |
+| Space | Show large, and back |
+| ⌫ | Delete |
+| ⌘Z | Bring back what you deleted, until you close the window |
+| ⌘, | Settings |
+| Escape | Close |
+
+Nab saves only the finished picture, exactly as it was copied. It never saves the picture under a blur, the marks on their own, or a capture that you cancelled.
+
+Pictures stay for a month and take up to 500 MB, and the oldest go first. In **Settings** you can choose a day, a week or not to keep them at all. When less than 1 GB is free on your disk, Nab still copies but saves nothing new.
+
+They are in `~/Library/Application Support/com.mafiefa.nab/Screenshots`, which only your user account can read and which Time Machine skips.
+
 ## Build and install
 
 Needs macOS 26 or later and Xcode 26 or later.
@@ -46,7 +66,7 @@ make test
 
 ## Other apps that use ⇧⌘X
 
-Only one app can use the shortcut well. If another one has it, turn it off there. The Nab menu shows a note when macOS reports the clash, but macOS does not always do so, and then both apps react.
+Only one app can use the shortcut well. If another one has it, turn it off there or choose different keys in **Settings**. The Nab menu shows a note when macOS reports the clash, but macOS does not always do so, and then both apps react.
 
 ## Permission
 

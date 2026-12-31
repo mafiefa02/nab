@@ -49,9 +49,13 @@ jobs:
           persist-credentials: false
       - id: plan
         env:
+          GH_TOKEN: ${{ github.token }}
           CHANNEL: ${{ inputs.channel || 'nightly' }}
           VERSION: ${{ inputs.version }}
-        run: scripts/release-plan "$CHANNEL" "$VERSION" | tee -a "$GITHUB_OUTPUT"
+        run: |
+          RELEASES=$(gh release list --exclude-drafts --limit 1000 --json tagName --jq '.[].tagName')
+          export RELEASES
+          scripts/release-plan "$CHANNEL" "$VERSION" | tee -a "$GITHUB_OUTPUT"
 
   build:
     needs: plan
@@ -126,19 +130,27 @@ jobs:
             false) echo "::notice::$TAG is already public."; exit 0 ;;
             true) gh release delete "$TAG" --yes ;;
           esac
-          if [ "$CHANNEL" = stable ]; then kind=(--latest); else kind=(--prerelease --latest=false); fi
+          if [ "$CHANNEL" = stable ]; then
+            kind=(--latest)
+            public=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName --jq '.[].tagName')
+            if [ "$(printf '%s\n' "$public" "$TAG" | sort -V | tail -1)" != "$TAG" ]; then
+              echo "::notice::A newer stable release is already public, so $TAG is not published."
+              exit 0
+            fi
+          else
+            kind=(--prerelease --latest=false)
+          fi
           gh release create "$TAG" dist/Nab.zip dist/appcast-item.xml "${kind[@]}" \
             --target "$SHA" --title "Nab $VERSION" --notes-file notes.md
 
   feed:
-    needs: [plan, publish]
+    needs: publish
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
-      TAG: ${{ needs.plan.outputs.tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -148,19 +160,27 @@ jobs:
           scripts/appcast > appcast.xml
           python3 -c 'import xml.dom.minidom; xml.dom.minidom.parse("appcast.xml")'
           cat appcast.xml
+      # The new file is complete on GitHub before it takes the name of the old one.
       - name: Upload the feed
         run: |
-          gh release view update-feed > /dev/null ||
-            gh release create update-feed --prerelease --latest=false --title "Update feed" \
+          if ! gh release view update-feed > /dev/null; then
+            gh release create update-feed appcast.xml --prerelease --latest=false --title "Update feed" \
               --notes "Installed copies of Nab read this release to find updates. Do not delete it."
-          gh release upload update-feed appcast.xml --clobber
+            exit 0
+          fi
+          cp appcast.xml next.xml
+          gh release upload update-feed next.xml --clobber
+          asset() {
+            gh release view update-feed --json assets \
+              --jq ".assets[] | select(.name == \"$1\") | .apiUrl"
+          }
+          next=$(asset next.xml)
+          old=$(asset appcast.xml)
+          [ -z "$old" ] || gh api -X DELETE "$old"
+          gh api -X PATCH "$next" -f name=appcast.xml --silent
       # GitHub can serve the previous file for a while.
       - name: Check what installed apps get
         run: |
-          if gh release view "$TAG" > /dev/null && ! grep -qF "/releases/tag/$TAG<" appcast.xml; then
-            echo "::error::$TAG is public, but the feed does not offer it."
-            exit 1
-          fi
           url=https://github.com/$GITHUB_REPOSITORY/releases/download/update-feed/appcast.xml
           for _ in {1..12}; do
             if curl -fsSL --max-time 20 "$url" | cmp -s - appcast.xml; then exit 0; fi

@@ -1,24 +1,31 @@
 #!/usr/bin/env bash
-# Decides what to release, from git alone: release-plan <nightly|stable> [version]
+# Decides what to release: release-plan <nightly|stable> [version]
 # Prints key=value lines, or nothing when there is nothing to release.
+#
+# A tag says that a version and its build number are used up, even if the release was taken back.
+# RELEASES lists the tags whose release is public now. Only one of those can become stable.
 set -euo pipefail
 
 fail() {
   echo "release-plan: $*" >&2
   exit 1
 }
+newest_stable() { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true; }
+newest_nightly() { grep -E '^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}\.[0-9]+$' | sort -t. -k5,5n | tail -1 || true; }
 
 channel=${1:-}
 version=${2:-}
 
 [ "$(git rev-parse --is-shallow-repository)" = false ] || fail "needs the full history to count commits"
 
-stable=$(git tag -l | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1 || true)
-nightly=$(git tag -l | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}\.[0-9]+$' | sort -t. -k5,5n | tail -1 || true)
+stable=$(git tag -l | newest_stable)
+used=0
+[ -z "$stable" ] || used=$(git rev-list --count "$stable")
 
 case $channel in
 nightly)
   [ -z "$version" ] || fail "only a stable release takes a version"
+  nightly=$(git tag -l | newest_nightly)
   sha=$(git rev-parse HEAD)
   build=$(git rev-list --count "$sha")
   if [ -n "$nightly" ]; then
@@ -26,31 +33,32 @@ nightly)
       echo "Nothing new since $nightly." >&2
       exit 0
     fi
-    [ "$build" -gt "${nightly##*.}" ] ||
-      fail "build $build is not higher than $nightly, so installed apps would ignore it. Was the history rewritten?"
+    [ "${nightly##*.}" -le "$used" ] || used=${nightly##*.}
   fi
+  [ "$build" -gt "$used" ] ||
+    fail "build $build is not higher than $used, so installed apps would ignore it. Was the history rewritten?"
   next=1.0.0
   [ -z "$stable" ] || next=${stable#v} next=${next%.*}.$((${next##*.} + 1))
   version=$next-nightly.$(date -u +%Y%m%d).$build
   previous=$nightly
   ;;
 stable)
+  nightly=$(newest_nightly <<<"${RELEASES?lists the public releases}")
   [ -n "$nightly" ] || fail "there is no nightly to release as stable"
   sha=$(git rev-parse "$nightly^{commit}")
   build=$(git rev-list --count "$sha")
   git merge-base --is-ancestor "$sha" origin/main || fail "$nightly is not on main"
-  if [ -n "$stable" ] && git merge-base --is-ancestor "$sha" "$stable"; then
-    fail "the newest nightly, $nightly, is already in $stable"
-  fi
-  if [ -z "$version" ]; then
-    version=${nightly#v}
-    version=${version%%-*}
-  fi
-  [[ $version =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] ||
+  [ "$build" -gt "$used" ] || fail "the newest public nightly, $nightly, is not newer than $stable"
+  base=${nightly#v} base=${base%%-*}
+  version=${version:-$base}
+  [[ $version =~ ^(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})\.(0|[1-9][0-9]{0,4})$ ]] ||
     fail "'$version' is not a version like 1.2.3"
   if [ "v$version" = "$stable" ] || [ "$(printf '%s\n' "$stable" "v$version" | sort -V | tail -1)" != "v$version" ]; then
     fail "$version is not higher than $stable"
   fi
+  [ "$(printf '%s\n' "$base" "$version" | sort -V | tail -1)" = "$version" ] ||
+    fail "$version is lower than $nightly"
+  build=$build.1 # just above its nightly, so people on that nightly get it too
   previous=$stable
   ;;
 *) fail "usage: release-plan <nightly|stable> [version]" ;;

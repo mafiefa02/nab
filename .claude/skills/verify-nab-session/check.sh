@@ -41,7 +41,9 @@ PROPERTIES WorkIsKept NeverStuck
 CHECK_DEADLOCK FALSE
 CFG
   local out="$work/$1.out" code=0
-  java -XX:+UseParallelGC -Xmx1g -cp "$jar" tlc2.TLC -workers "$workers" -metadir "$work/$1" \
+  # TLC unpacks its own modules into the temporary folder and deletes them at the end, so runs must not share it.
+  mkdir -p "$work/$1.tmp"
+  java -XX:+UseParallelGC -Xmx1g -Djava.io.tmpdir="$work/$1.tmp" -cp "$jar" tlc2.TLC -workers "$workers" -metadir "$work/$1" \
     -config "$work/$1.cfg" CaptureSession.tla > "$out" 2>&1 || code=$?
   if [ "$2" = pass ]; then
     if [ $code = 0 ]; then echo "PASS   $1  ($(grep -E 'distinct states found' "$out" | tail -1))"

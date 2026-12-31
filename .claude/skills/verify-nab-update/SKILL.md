@@ -60,6 +60,6 @@ After a change, compare the diff since `synced-commit` with the model, change th
 
 The model covers up to 3 updates in one run. It assumes that Sparkle asks for one quit per call to `install`, and that the quit arrives and gets its reply in less than the five minutes that count as away. It does not cover downloading, signatures or the files on disk. `verify-update` covers those for one update at a time.
 
-Two things are known and stay, because Sparkle has no way to take back what it was told. A downloaded version is installed even if the user then chooses another kind of update. After a restart for an update was refused, the next time the user quits, Nab opens again once.
+Two things are known and stay, because Sparkle has no way to take back what it was told. A version that Nab has already found is installed even if the user then chooses another kind of update. After a restart for an update was refused, the next time the user quits, Nab opens again once.
 
 Nothing here checks GitHub, the release workflow, or whether macOS really keeps the Screen Recording permission after an update. The test copy borrows the terminal's permission.

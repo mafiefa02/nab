@@ -59,14 +59,15 @@ SparkleQuits ==
   /\ UNCHANGED <<overruled, state, cause, updates, capture, window, present, running>>
 
 UserQuits ==
-  /\ running /\ quit = "no" /\ ~capture
+  /\ running /\ quit = "no"
   /\ quit' = "user" /\ present' = TRUE /\ event' = "userquits"
   /\ UNCHANGED <<overruled, called, state, cause, updates, capture, window, running>>
 
 Refuses == LooksBeforeReply /\
   (capture \/ (state = "restarting" /\ cause = "away" /\ window))
 
-(* The last question and the reply, with no await between them. *)
+(* The last question and the reply, with no await between them. Nab also asks when the quit    *)
+(* arrives. A refusal there is this same step, only sooner.                                     *)
 Reply ==
   /\ running /\ quit # "no" /\ quit' = "no" /\ event' = "reply"
   /\ IF Refuses

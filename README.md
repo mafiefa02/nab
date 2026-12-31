@@ -81,7 +81,7 @@ In **Settings** you can choose what you get:
 | Nightly | The newest code, every night. It can have bugs. |
 | Off | Nothing, until you choose **Check for Updates…** in Nab's menu |
 
-A version that is already downloaded is still installed after you change this.
+A version that Nab has already found is still installed after you change this.
 
 To look for a new version, Nab reads one file from GitHub. The request names the version you have, and nothing about you or your screenshots.
 

@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Prints the update feed: the newest stable and the newest nightly that are public now.
+set -euo pipefail
+
+tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+  --jq '.[] | select(.draft | not) | select(any(.assets[]; .name == "appcast-item.xml")) | .tag_name')
+stable=$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' <<<"$tags" | sort -V | tail -1 || true)
+nightly=$(grep -E '^v[0-9]+\.[0-9]+\.[0-9]+-nightly\.[0-9]{8}\.[0-9]+$' <<<"$tags" | sort -t. -k5,5n | tail -1 || true)
+
+echo '<?xml version="1.0" encoding="utf-8"?>'
+echo '<rss version="2.0">'
+echo '<channel>'
+echo '<title>Nab</title>'
+for tag in $stable $nightly; do
+  gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern appcast-item.xml --output -
+done
+echo '</channel>'
+echo '</rss>'

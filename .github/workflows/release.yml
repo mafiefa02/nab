@@ -1,0 +1,170 @@
+name: Release
+
+on:
+  schedule:
+    - cron: "17 18 * * *" # 01:17 WIB
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Stable releases the commit of the newest nightly
+        type: choice
+        options: [nightly, stable]
+        default: nightly
+      version:
+        description: Stable only, such as 1.2.0. Empty takes the version of the nightly
+        type: string
+
+permissions: {}
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      channel: ${{ steps.plan.outputs.channel }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      sha: ${{ steps.plan.outputs.sha }}
+      build: ${{ steps.plan.outputs.build }}
+      previous: ${{ steps.plan.outputs.previous }}
+    steps:
+      - name: Require main
+        if: github.ref != 'refs/heads/main'
+        run: |
+          echo "::error::Start releases from main."
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: plan
+        env:
+          CHANNEL: ${{ inputs.channel || 'nightly' }}
+          VERSION: ${{ inputs.version }}
+        run: scripts/release-plan "$CHANNEL" "$VERSION" | tee -a "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.tag != ''
+    runs-on: macos-26
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - run: swift test
+      - name: Build the app
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          BUILD: ${{ needs.plan.outputs.build }}
+        run: make app VERSION="$VERSION" BUILD="$BUILD"
+      - run: codesign --verify --deep --strict --verbose=2 build/Nab.app
+      - name: Zip
+        run: |
+          mkdir dist
+          ditto -c -k --sequesterRsrc --keepParent build/Nab.app dist/Nab.zip
+      - name: Sign the update
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+        run: |
+          printf '%s' "$SPARKLE_PRIVATE_KEY" |
+            .build/artifacts/sparkle/Sparkle/bin/sign_update --ed-key-file - -p dist/Nab.zip > dist/Nab.zip.sig
+      - name: Check that installed apps will accept it
+        run: swift scripts/verify-signature.swift build/Nab.app dist/Nab.zip dist/Nab.zip.sig
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Nab
+          path: dist/
+          if-no-files-found: error
+          overwrite: true
+
+  publish:
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      CHANNEL: ${{ needs.plan.outputs.channel }}
+      VERSION: ${{ needs.plan.outputs.version }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      SHA: ${{ needs.plan.outputs.sha }}
+      BUILD: ${{ needs.plan.outputs.build }}
+      PREVIOUS: ${{ needs.plan.outputs.previous }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Nab
+          path: dist
+      - name: Write the notes and the feed entry
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" --jq .body \
+            -f tag_name="$TAG" -f target_commitish="$SHA" \
+            ${PREVIOUS:+-f previous_tag_name="$PREVIOUS"} > notes.md
+          scripts/appcast-item dist/Nab.zip dist/Nab.zip.sig notes.md > dist/appcast-item.xml
+      # gh uploads to a draft and makes it public last. An interrupted attempt can leave that draft.
+      - name: Publish
+        run: |
+          case $(gh release view "$TAG" --json isDraft --jq .isDraft || true) in
+            false) echo "::notice::$TAG is already public."; exit 0 ;;
+            true) gh release delete "$TAG" --yes ;;
+          esac
+          if [ "$CHANNEL" = stable ]; then kind=(--latest); else kind=(--prerelease --latest=false); fi
+          gh release create "$TAG" dist/Nab.zip dist/appcast-item.xml "${kind[@]}" \
+            --target "$SHA" --title "Nab $VERSION" --notes-file notes.md
+
+  feed:
+    needs: [plan, publish]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the feed from the public releases
+        run: |
+          scripts/appcast > appcast.xml
+          python3 -c 'import xml.dom.minidom; xml.dom.minidom.parse("appcast.xml")'
+          cat appcast.xml
+      - name: Upload the feed
+        run: |
+          gh release view update-feed > /dev/null ||
+            gh release create update-feed --prerelease --latest=false --title "Update feed" \
+              --notes "Installed copies of Nab read this release to find updates. Do not delete it."
+          gh release upload update-feed appcast.xml --clobber
+      # GitHub can serve the previous file for a while.
+      - name: Check what installed apps get
+        run: |
+          if gh release view "$TAG" > /dev/null && ! grep -qF "/releases/tag/$TAG<" appcast.xml; then
+            echo "::error::$TAG is public, but the feed does not offer it."
+            exit 1
+          fi
+          url=https://github.com/$GITHUB_REPOSITORY/releases/download/update-feed/appcast.xml
+          for _ in {1..12}; do
+            if curl -fsSL --max-time 20 "$url" | cmp -s - appcast.xml; then exit 0; fi
+            sleep 10
+          done
+          echo "::error::$url does not serve the new feed yet. Run this job again."
+          exit 1

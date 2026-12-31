@@ -8,7 +8,7 @@ struct Scenario {
     let body: () async throws -> Void
 }
 
-let publicScenarios = ["area", "editor", "windows", "keyboard", "menu", "history", "settings"]
+let publicScenarios = ["area", "editor", "windows", "keyboard", "menu", "history", "settings", "onboarding"]
 let scenarios: [String: Scenario] = [
     "area": Scenario(body: area),
     "editor": Scenario(body: editor),
@@ -17,6 +17,7 @@ let scenarios: [String: Scenario] = [
     "menu": Scenario(covered: false, launches: false, body: menu),
     "history": Scenario(covered: false, body: history),
     "settings": Scenario(covered: false, body: settings),
+    "onboarding": Scenario(covered: false, launches: false, body: onboarding),
     // For prove-restore only.
     "_copy": Scenario(body: overwriteClipboard),
     "_broken": Scenario { try await overwriteClipboard(); throw Abort("broken on purpose") },
@@ -653,11 +654,11 @@ func menu() async throws {
     func closeMenu() throws { try key(kVK_Escape); pump(0.3); leakedKeys = 0 }
 
     let clash = "⇧⌘X is used by another app"
-    check(openMenu(item) == ["Capture", clash, "Screenshots…", "Settings…", "Quit Nab"], "the menu says the shortcut is taken")
+    check(openMenu(item) == ["Capture", clash, "Screenshots…", "Settings…", "Getting Started…", "Quit Nab"], "the menu says the shortcut is taken")
     try closeMenu()
     if let reference = taken { UnregisterEventHotKey(reference) }
     taken = nil
-    check(openMenu(item) == ["Capture", "Screenshots…", "Settings…", "Quit Nab"], "opening the menu claims a freed shortcut and drops the note")
+    check(openMenu(item) == ["Capture", "Screenshots…", "Settings…", "Getting Started…", "Quit Nab"], "opening the menu claims a freed shortcut and drops the note")
     try closeMenu()
     try open()
     try key(kVK_Escape)
@@ -863,4 +864,55 @@ func settings() async throws {
     pump(0.6)
     check(savedPictures().isEmpty, "without saving")
     leakedKeys = 0 // the old shortcut reached us, as it should
+}
+
+func onboarding() async throws {
+    let domain = testCopy as CFString, progress = "onboarding" as CFString
+    func saved() -> String? {
+        CFPreferencesAppSynchronize(domain)
+        return CFPreferencesCopyAppValue(progress, domain) as? String
+    }
+    /// The normal windows of Nab and the floor, front to back.
+    func windows() -> [(number: Int, isNab: Bool, frame: CGRect)] {
+        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        return list.compactMap {
+            guard $0[kCGWindowLayer as String] as? Int == 0, let number = $0[kCGWindowNumber as String] as? Int,
+                  let bounds = $0[kCGWindowBounds as String] as? NSDictionary, let frame = CGRect(dictionaryRepresentation: bounds)
+            else { return nil }
+            let isNab = $0[kCGWindowOwnerPID as String] as? pid_t == app?.processIdentifier
+            return isNab || number == floorWindow.windowNumber ? (number, isNab, frame) : nil
+        }
+    }
+    func card() -> (number: Int, isNab: Bool, frame: CGRect)? { windows().first(where: \.isNab) }
+
+    try launchApp(.new)
+    guard waitUntil(3, { card() != nil }) != nil, let number = card()?.number else { throw Abort("no window opened on first launch") }
+    check(true, "a window opens on first launch")
+
+    // Nab may have come to the front. Input is only sent while we are there, and our floor must stay behind the card.
+    NSApp.activate(ignoringOtherApps: true)
+    guard waitUntil(2, { NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid() }) != nil else {
+        throw Abort("could not bring the test window to the front")
+    }
+    floorWindow.order(.below, relativeTo: number)
+    guard waitUntil(2, { windows().first?.isNab == true }) != nil else { throw Abort("Nab's window is behind the test window") }
+    pump(1.5) // the keys on the card press themselves once
+
+    guard let frame = card()?.frame else { throw Abort("the window closed by itself") }
+    try await save("onboarding-card", frame)
+    try open()
+    try click(frame.midX, frame.midY)
+    pump(0.3)
+    let image = try copied { try key(kVK_Return) }
+    closes("Return closes the overlay")
+    check(image?.width == Int(frame.width * S) && image?.height == Int(frame.height * S), "the copy is the whole card, \(image?.width ?? 0)x\(image?.height ?? 0)")
+    pump(1.2)
+    check(card()?.number == number, "the window is still there")
+    if let frame = card()?.frame { try await save("onboarding-copied", frame) }
+    check(saved() == "done", "onboarding is saved as done")
+
+    stopApp()
+    try launchApp(.again)
+    pump(1)
+    check(card() == nil, "no window opens on the next launch")
 }

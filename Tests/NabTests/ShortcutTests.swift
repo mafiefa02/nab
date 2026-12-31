@@ -9,6 +9,10 @@ import Testing
         #expect(Shortcut(keyCode: kVK_Space, modifiers: [.command, .control]).label == "⌃⌘Space")
     }
 
+    @Test func eachKeyIsOnePiece() {
+        #expect(Shortcut(keyCode: kVK_Space, modifiers: [.command, .shift]).keys == ["⇧", "⌘", "Space"])
+    }
+
     @Test(arguments: [
         (kVK_ANSI_C, .command, false), // would break copying everywhere
         (kVK_ANSI_E, [.shift, .option], false), // types a character

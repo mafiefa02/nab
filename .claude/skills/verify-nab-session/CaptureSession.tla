@@ -53,7 +53,7 @@ End(t) ==
 HotKeyStart ==
   /\ alert = 0 \* guard NSApp.modalWindow == nil
   /\ session = "idle" /\ Next1 \in Ids
-  /\ tasks' = Add("freeze") /\ current' = Next1 /\ session' = "freezing"
+  /\ tasks' = Add("access") /\ current' = Next1 /\ session' = "freezing"
   /\ event' = "hotkey"
   /\ UNCHANGED <<overlays, stage, marks, writes, copies, saves, alert>>
 
@@ -68,10 +68,10 @@ Cancel ==
   /\ session # "idle"
   /\ End(tasks) /\ event' = "cancel" /\ UNCHANGED <<writes, copies, saves, alert>>
 
-(* ScreenCaptureKit answers. This happens off the main actor, at any time. *)
+(* The permission check or ScreenCaptureKit answers. This happens off the main actor, at any time. *)
 Answer(t) ==
   /\ tasks[t].answer = "none"
-  /\ \E a \in (IF tasks[t].kind = "freeze" THEN {"ok", "error"} ELSE {"ok"}):
+  /\ \E a \in (IF tasks[t].kind \in {"access", "freeze"} THEN {"ok", "error"} ELSE {"ok"}):
        tasks' = [tasks EXCEPT ![t].answer = a]
   /\ event' = "answer"
   /\ UNCHANGED <<session, current, overlays, stage, marks, writes, copies, saves, alert>>
@@ -83,6 +83,12 @@ ResumeStale(t) ==
   /\ tasks' = Drop(tasks, t) /\ event' = "resume"
   /\ UNCHANGED <<session, current, overlays, stage, marks, writes, copies, saves, alert>>
 
+(* Nab may record the screen, so the same task goes on to capture it. *)
+ResumeAccess(t) ==
+  /\ tasks[t].kind = "access" /\ tasks[t].answer = "ok" /\ ~Stale(t)
+  /\ tasks' = [tasks EXCEPT ![t].kind = "freeze", ![t].answer = "none"] /\ event' = "resume"
+  /\ UNCHANGED <<session, current, overlays, stage, marks, writes, copies, saves, alert>>
+
 (* freeze() succeeded: a new Stage goes on screen and select() begins. *)
 ResumeFreeze(t) ==
   /\ tasks[t].kind = "freeze" /\ tasks[t].answer = "ok" /\ ~Stale(t)
@@ -90,9 +96,9 @@ ResumeFreeze(t) ==
   /\ session' = "selecting" /\ current' = 0 /\ marks' = 0
   /\ tasks' = Drop(tasks, t) /\ event' = "resume" /\ UNCHANGED <<writes, copies, saves, alert>>
 
-(* freeze() threw: end(), then an alert. *)
+(* No permission, or freeze() threw: end(), then the onboarding window or an alert. *)
 ResumeError(t) ==
-  /\ tasks[t].kind = "freeze" /\ tasks[t].answer = "error" /\ ~Stale(t)
+  /\ tasks[t].kind \in {"access", "freeze"} /\ tasks[t].answer = "error" /\ ~Stale(t)
   /\ End(Drop(tasks, t)) /\ event' = "resume" /\ UNCHANGED <<writes, copies, saves, alert>>
 
 (* capture() finished. The task kept the stage it was started with. *)
@@ -160,12 +166,12 @@ Next ==
   \/ PickArea \/ PickWindow \/ AddMark \/ Undo \/ Reselect \/ Copy
   \/ CopyFails \/ AlertCloses
   \/ \E t \in Started:
-       Answer(t) \/ ResumeStale(t) \/ ResumeFreeze(t) \/ ResumeError(t) \/ ResumeWindow(t)
+       Answer(t) \/ ResumeStale(t) \/ ResumeAccess(t) \/ ResumeFreeze(t) \/ ResumeError(t) \/ ResumeWindow(t)
 
 Fair ==
   /\ \A t \in Ids:
        /\ WF_vars(t \in Started /\ Answer(t))
-       /\ WF_vars(t \in Started /\ (ResumeStale(t) \/ ResumeFreeze(t) \/ ResumeError(t) \/ ResumeWindow(t)))
+       /\ WF_vars(t \in Started /\ (ResumeStale(t) \/ ResumeAccess(t) \/ ResumeFreeze(t) \/ ResumeError(t) \/ ResumeWindow(t)))
 
 Spec == Init /\ [][Next]_vars /\ Fair
 

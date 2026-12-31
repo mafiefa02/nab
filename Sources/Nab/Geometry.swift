@@ -37,6 +37,16 @@ nonisolated extension CGRect {
         moved.origin.y = min(max(minY, bounds.minY + y - height), bounds.maxY - y)
         return moved
     }
+
+    /// Moved next to `other` if they overlap, on the side with more room, and always whole inside `bounds`.
+    func beside(_ other: CGRect, in bounds: CGRect, gap: CGFloat) -> CGRect {
+        guard intersects(other) else { return self }
+        let isLeft = other.minX - bounds.minX > bounds.maxX - other.maxX
+        var moved = self
+        moved.origin.x = min(max(isLeft ? other.minX - gap - width : other.maxX + gap, bounds.minX), bounds.maxX - width)
+        moved.origin.y = min(max(minY, bounds.minY), bounds.maxY - height)
+        return moved
+    }
 }
 
 nonisolated extension [CGRect] {

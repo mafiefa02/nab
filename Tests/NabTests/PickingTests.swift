@@ -31,6 +31,21 @@ struct PickingTests {
         #expect(WindowStack.appKitFrame(onSecond, primaryHeight: 900) == CGRect(x: -1900, y: 800, width: 400, height: 300))
     }
 
+    @Test func aWindowMovesBesideAnotherOnTheRoomierSide() {
+        let bounds = CGRect(x: 0, y: 0, width: 1440, height: 800)
+        let own = CGRect(x: 550, y: 300, width: 340, height: 200)
+        let onTheRight = CGRect(x: 700, y: 100, width: 700, height: 600)
+        #expect(own.beside(onTheRight, in: bounds, gap: 10) == CGRect(x: 350, y: 300, width: 340, height: 200))
+        let onTheLeft = CGRect(x: 40, y: 100, width: 700, height: 600)
+        #expect(own.beside(onTheLeft, in: bounds, gap: 10) == CGRect(x: 750, y: 300, width: 340, height: 200))
+        let apart = CGRect(x: 900, y: 100, width: 500, height: 600)
+        #expect(own.beside(apart, in: bounds, gap: 10) == own)
+        // With too little room on both sides, it stays whole and covers as little as it can.
+        let wide = CGRect(x: 200, y: 100, width: 1140, height: 600)
+        #expect(own.offsetBy(dx: 0, dy: -250).beside(wide, in: bounds, gap: 10) == CGRect(x: 0, y: 50, width: 340, height: 200))
+        #expect(own.offsetBy(dx: 0, dy: 350).beside(wide, in: bounds, gap: 10) == CGRect(x: 0, y: 600, width: 340, height: 200))
+    }
+
     @Test func aPressIsAClickUntilItMovesFarEnough() {
         var press = Press(at: CGPoint(x: 10, y: 10))
         press.move(to: CGPoint(x: 12, y: 11))

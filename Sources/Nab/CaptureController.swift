@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import ScreenCaptureKit
 
 private struct CropFailed: LocalizedError {
     let errorDescription: String? = "That part of the screen could not be read."
@@ -27,10 +28,15 @@ final class CaptureController {
     private var escape: HotKey?
     private var layout: [DisplayShape] = []
     private let onCopied: (Data) -> Void
+    private let onEnded: () -> Void
+    private let onAccessNeeded: () -> Void
 
-    /// `onCopied` gets the PNG that is on the clipboard, once the screen is clear and the session is over.
-    init(onCopied: @escaping (Data) -> Void) {
+    /// `onEnded` comes after every session, once the screen is clear. After it, `onCopied` gets the PNG
+    /// that is on the clipboard, or `onAccessNeeded` says that macOS does not let us see the screen.
+    init(onCopied: @escaping (Data) -> Void, onEnded: @escaping () -> Void, onAccessNeeded: @escaping () -> Void) {
         self.onCopied = onCopied
+        self.onEnded = onEnded
+        self.onAccessNeeded = onAccessNeeded
         NotificationCenter.default.addObserver(
             self, selector: #selector(screensChanged),
             name: NSApplication.didChangeScreenParametersNotification, object: nil
@@ -39,8 +45,11 @@ final class CaptureController {
 
     /// The first capture after launch is several times slower than the rest.
     func warmUp() {
-        guard CGPreflightScreenCaptureAccess() else { return }
-        Task { _ = try? await ScreenFreezer.freeze() }
+        Task {
+            // Without access, a capture would make macOS ask for it.
+            guard await ScreenAccess.check() else { return }
+            _ = try? await ScreenFreezer.freeze()
+        }
     }
 
     func toggle() {
@@ -55,16 +64,24 @@ final class CaptureController {
     }
 
     private func freeze() {
-        guard CGPreflightScreenCaptureAccess() else {
-            Alerts.permissionNeeded()
-            return
-        }
         layout = DisplayShape.current
         session = .freezing(Task {
+            let isAllowed = await ScreenAccess.check()
+            guard !Task.isCancelled else { return }
+            guard isAllowed else {
+                end()
+                onAccessNeeded()
+                return
+            }
             do {
                 let screen = try await ScreenFreezer.freeze()
                 guard !Task.isCancelled else { return }
                 select(from: screen, on: Stage(screen) { self.end() })
+            } catch SCStreamError.userDeclined {
+                guard !Task.isCancelled else { return }
+                ScreenAccess.forget()
+                end()
+                onAccessNeeded()
             } catch {
                 guard !Task.isCancelled else { return }
                 end()
@@ -136,7 +153,7 @@ final class CaptureController {
 
     private func end() {
         switch session {
-        case .idle: break
+        case .idle: return
         case .freezing(let task): task.cancel()
         case .selecting(let stage, _), .editing(let stage, _): stage.close()
         case .capturingWindow(let stage, let task):
@@ -144,6 +161,7 @@ final class CaptureController {
             stage.close()
         }
         session = .idle
+        onEnded()
     }
 
     // This also fires for harmless changes, such as the Dock moving.

@@ -66,10 +66,10 @@ make test
 
 ## Other apps that use ⇧⌘X
 
-Only one app can use the shortcut well. If another one has it, turn it off there or choose different keys in **Settings**. The Nab menu shows a note when macOS reports the clash, but macOS does not always do so, and then both apps react.
+Only one app can use the shortcut well. If another one has it, turn it off there or choose different keys in **Settings**. The Nab menu shows a note when macOS reports the clash, but macOS does not always do so, and then both apps react. During onboarding, Nab names the other app when its window opens too.
 
 ## Permission
 
-Nab needs **Screen Recording**. Press ⇧⌘X once and follow the message, or turn on Nab in System Settings, under Privacy & Security > Screen & System Audio Recording. Then quit Nab and open it again.
+Nab needs **Screen Recording**. On first launch a window opens that leads you through it, up to your first copied picture. If macOS quits Nab, onboarding continues where it stopped. **Getting Started…** in the menu opens the window again. The switch itself is in System Settings, under Privacy & Security > Screen & System Audio Recording.
 
 The app is signed without a certificate, under the fixed name `com.mafiefa.nab`, so macOS keeps the permission after a rebuild; the tradeoff is that another app on this Mac that claims the same name would match it too. To sign with a certificate instead, run `make app SIGN_ID="Your Identity"`.

@@ -1,6 +1,6 @@
 # Menu bar item
 
-A menu with Capture, Screenshots, Settings and Quit. The icon turns into a tick after copying.
+A menu with Capture, Screenshots, Settings, Getting Started and Quit. The icon turns into a tick after copying.
 
 ## Sub-features
 - `taken`: a note when another app holds ⇧⌘X

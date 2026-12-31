@@ -7,6 +7,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         styleMask: [.titled, .closable], backing: .buffered, defer: true
     )
     private let shelf: Shelf
+    private let updater: Updater?
     private let onKeepChange: () -> Void
     private let onMenuBarChange: () -> Void
     private let onClose: () -> Void
@@ -17,20 +18,25 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private let keep = FormPopUp()
     private let menuBar = FormSwitch()
     private let login = FormSwitch()
+    private let updates = FormPopUp()
     private let shortcutRow: FormRow
     private let keepRow: FormRow
     private let menuBarRow: FormRow
     private let loginRow: FormRow
-    private var rows: [FormRow] { [shortcutRow, keepRow, menuBarRow, loginRow] }
+    /// Nil in a build that cannot update itself.
+    private let updatesRow: FormRow?
+    private var rows: [FormRow] { [shortcutRow, keepRow, menuBarRow, loginRow, updatesRow].compactMap(\.self) }
 
     /// `changeShortcut` tries to claim new keys. It returns nil when it worked, or why not, ready to show.
     /// `pauseShortcut(true)` gives up the current keys while the user records new ones, `false` claims them again.
     init(
-        shelf: Shelf, changeShortcut: @escaping (Shortcut) -> String?, pauseShortcut: @escaping (Bool) -> Void,
+        shelf: Shelf, updater: Updater?,
+        changeShortcut: @escaping (Shortcut) -> String?, pauseShortcut: @escaping (Bool) -> Void,
         isShortcutTaken: @escaping () -> Bool, onKeepChange: @escaping () -> Void,
         onMenuBarChange: @escaping () -> Void, onClose: @escaping () -> Void
     ) {
         self.shelf = shelf
+        self.updater = updater
         self.onKeepChange = onKeepChange
         self.onMenuBarChange = onMenuBarChange
         self.onClose = onClose
@@ -39,6 +45,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         keepRow = FormRow("Keep screenshots for", keep)
         menuBarRow = FormRow("Show in menu bar", menuBar)
         loginRow = FormRow("Launch at login", login)
+        updatesRow = updater == nil ? nil : FormRow("Updates", updates)
         super.init()
 
         shortcut.onNote = { [weak self] note in
@@ -50,10 +57,19 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             keep.addItem(withTitle: choice.label)
             keep.lastItem?.representedObject = choice
         }
-        keep.isBordered = false
-        keep.target = self
-        keep.action = #selector(chooseKeep)
-        keep.setAccessibilityLabel("Keep screenshots for")
+        for track in [Updater.Track.stable, .nightly, .off] {
+            if track == .off { updates.menu?.addItem(.separator()) }
+            updates.addItem(withTitle: track.label)
+            updates.lastItem?.representedObject = track
+        }
+        for (popUp, action, name) in [
+            (keep, #selector(chooseKeep), "Keep screenshots for"), (updates, #selector(chooseUpdates), "Updates"),
+        ] {
+            popUp.isBordered = false
+            popUp.target = self
+            popUp.action = action
+            popUp.setAccessibilityLabel(name)
+        }
         showKeep()
         for (control, action, name) in [
             (menuBar, #selector(toggleMenuBar), "Show in menu bar"), (login, #selector(toggleLogin), "Launch at login"),
@@ -75,7 +91,8 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         shortcut.nextKeyView = keep
         keep.nextKeyView = menuBar
         menuBar.nextKeyView = login
-        login.nextKeyView = shortcut
+        login.nextKeyView = updater == nil ? shortcut : updates
+        updates.nextKeyView = shortcut
         window.delegate = self
         focus = window.observe(\.firstResponder) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.showFocus() }
@@ -113,6 +130,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         shortcut.refresh()
         showMenuBar()
         showLogin()
+        showUpdates()
     }
 
     private func showFocus() {
@@ -220,6 +238,45 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     @objc private func toggleLogin() {
         LoginItem.toggle()
         showLogin()
+    }
+
+    // MARK: Updates
+
+    /// Also when an update gets ready while the window is open.
+    func showUpdates() {
+        guard let updater, let updatesRow else { return }
+        updates.selectItem(at: updates.indexOfItem(withRepresentedObject: updater.track))
+        updatesRow.show(Self.note(for: updater))
+        fitHeight()
+    }
+
+    private static func note(for updater: Updater) -> String {
+        if let update = updater.update {
+            return "Nab \(update.version) is ready. It installs while you are away, or when you quit Nab."
+        }
+        let current = "You have Nab \(updater.version)."
+        switch updater.track {
+        case .stable:
+            return updater.version.contains("-nightly") ? "\(current) The next stable version replaces it." : current
+        case .nightly: return "\(current) Nightly versions come from the newest code and can have bugs."
+        case .off: return "\(current) To look for a new one, choose Check for Updates… in the Nab menu."
+        }
+    }
+
+    @objc private func chooseUpdates() {
+        guard let track = updates.selectedItem?.representedObject as? Updater.Track else { return }
+        updater?.track = track
+        showUpdates()
+    }
+}
+
+private extension Updater.Track {
+    var label: String {
+        switch self {
+        case .stable: "Stable"
+        case .nightly: "Nightly"
+        case .off: "Off"
+        }
     }
 }
 

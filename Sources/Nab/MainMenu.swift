@@ -3,17 +3,18 @@ import AppKit
 /// Seen only while Nab has a window. It also gives those windows their usual ⌘ keys.
 enum MainMenu {
     /// The windows handle Undo and Copy themselves. Nothing in them can be redone, so there is no Redo.
-    static func install(settings: Selector, guide: Selector) {
+    static func install(settings: Selector, guide: Selector, updates: NSMenuItem?) {
         let nab = menu("Nab", [
             NSMenuItem(title: "Settings…", action: settings, keyEquivalent: ","),
             NSMenuItem(title: "Getting Started…", action: guide, keyEquivalent: ""),
+            updates,
             .separator(),
             NSMenuItem(title: "Hide Nab", action: #selector(AppDelegate.hideNab), keyEquivalent: "h"),
             hideOthers(),
             NSMenuItem(title: "Show All", action: #selector(NSApplication.unhideAllApplications), keyEquivalent: ""),
             .separator(),
             NSMenuItem(title: "Quit Nab", action: #selector(NSApplication.terminate), keyEquivalent: "q"),
-        ])
+        ].compactMap(\.self))
         let edit = menu("Edit", [
             NSMenuItem(title: "Undo", action: Selector(("undo:")), keyEquivalent: "z"),
             .separator(),

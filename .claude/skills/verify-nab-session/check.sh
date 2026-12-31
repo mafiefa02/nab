@@ -22,6 +22,7 @@ if ! git -C "$repo" diff --quiet "$synced" -- Sources/Nab/CaptureController.swif
   status=2
 fi
 
+workers=$(( ($(sysctl -n hw.ncpu 2>/dev/null || nproc) + 1) / 2 ))
 run() { # name, expected ("pass" or the property that must break), seven switches
   cat > "$work/$1.cfg" <<CFG
 SPECIFICATION Spec
@@ -40,20 +41,26 @@ PROPERTIES WorkIsKept NeverStuck
 CHECK_DEADLOCK FALSE
 CFG
   local out="$work/$1.out" code=0
-  java -XX:+UseParallelGC -Xmx1g -cp "$jar" tlc2.TLC -workers auto -metadir "$work/$1" \
+  java -XX:+UseParallelGC -Xmx1g -cp "$jar" tlc2.TLC -workers "$workers" -metadir "$work/$1" \
     -config "$work/$1.cfg" CaptureSession.tla > "$out" 2>&1 || code=$?
   if [ "$2" = pass ]; then
     if [ $code = 0 ]; then echo "PASS   $1  ($(grep -E 'distinct states found' "$out" | tail -1))"
-    else echo "FAIL   $1"; grep -v '^$' "$out" | tail -80; status=1; fi
+    else echo "FAIL   $1"; grep -v '^$' "$out" | tail -80; touch "$work/failed"; fi
   elif grep -q "$2" "$out" && [ $code != 0 ]; then echo "CAUGHT $1  breaks: $2"
-  else echo "MISSED $1  expected: $2"; tail -20 "$out"; status=1; fi
+  else echo "MISSED $1  expected: $2"; tail -20 "$out"; touch "$work/failed"; fi
 }
-run current-code          pass                                   TRUE TRUE TRUE TRUE TRUE TRUE TRUE
-run no-cancelled-check    "is violated"                          FALSE TRUE TRUE TRUE TRUE TRUE TRUE
-run end-does-not-cancel   "is violated"                          TRUE FALSE TRUE TRUE TRUE TRUE TRUE
-run hotkey-drops-edit     "WorkIsKept"                           TRUE TRUE FALSE TRUE TRUE TRUE TRUE
-run drag-drops-edit       "WorkIsKept"                           TRUE TRUE TRUE FALSE TRUE TRUE TRUE
-run failed-copy-ends      "WorkIsKept"                           TRUE TRUE TRUE TRUE FALSE TRUE TRUE
-run no-check-after-alert  "NoStrayOverlay is violated"           TRUE TRUE TRUE TRUE TRUE FALSE TRUE
-run saves-before-write    "SavedOnlyByCopy is violated"         TRUE TRUE TRUE TRUE TRUE TRUE FALSE
+# Two at a time: each one may take 1 GB. The first is by far the longest, so the others share the second place.
+run current-code          pass                                   TRUE TRUE TRUE TRUE TRUE TRUE TRUE > "$work/first" &
+{
+  run no-cancelled-check    "is violated"                          FALSE TRUE TRUE TRUE TRUE TRUE TRUE
+  run end-does-not-cancel   "is violated"                          TRUE FALSE TRUE TRUE TRUE TRUE TRUE
+  run hotkey-drops-edit     "WorkIsKept"                           TRUE TRUE FALSE TRUE TRUE TRUE TRUE
+  run drag-drops-edit       "WorkIsKept"                           TRUE TRUE TRUE FALSE TRUE TRUE TRUE
+  run failed-copy-ends      "WorkIsKept"                           TRUE TRUE TRUE TRUE FALSE TRUE TRUE
+  run no-check-after-alert  "NoStrayOverlay is violated"           TRUE TRUE TRUE TRUE TRUE FALSE TRUE
+  run saves-before-write    "SavedOnlyByCopy is violated"         TRUE TRUE TRUE TRUE TRUE TRUE FALSE
+} > "$work/others" &
+wait
+cat "$work/first" "$work/others"
+[ ! -e "$work/failed" ] || status=1
 exit $status

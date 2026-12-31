@@ -1,0 +1,160 @@
+#!/bin/bash
+# Lets a real copy of Nab update itself from a feed on this Mac. See SKILL.md.
+set -uo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+repo="$(cd "$here/../../.." && pwd)"
+id=com.mafiefa.nab.verify  # never the settings or screenshots of the real Nab
+port=8766
+out="$repo/.build/verify-update"
+site="$out/site"
+installed="$out/installed/Nab.app"
+nab="$out/nab"
+tools="$repo/.build/artifacts/sparkle/Sparkle/bin"
+failed=0
+pid=0
+server=0
+
+say() { if [ "$1" = 0 ]; then echo "PASS  $2"; else echo "FAIL  $2"; failed=1; fi; }
+wait_for() { # seconds, command
+  local end=$((SECONDS + $1)); shift
+  until "$@"; do [ $SECONDS -lt $end ] || return 1; sleep 0.2; done
+}
+version() { plutil -extract CFBundleVersion raw "$installed/Contents/Info.plist" 2> /dev/null; }
+is_version() { [ "$(version)" = "$1" ]; }
+running() { pgrep -f "^$installed/Contents/MacOS/Nab"; }
+gone() { ! kill -0 "$pid" 2> /dev/null; }
+relaunched() { local new; new="$(running)" && [ "$new" != "$pid" ] && pid="$new"; }
+offers() { "$nab" menu "$pid" | grep -qx "$1"; }
+
+stop_app() { local old; old="$(running)" && kill $old 2> /dev/null; wait_for 5 not_running; }
+not_running() { ! running > /dev/null; }
+clean() {
+  stop_app
+  [ $server = 0 ] || kill $server 2> /dev/null
+  defaults delete $id > /dev/null 2>&1
+  rm -rf "$HOME/Library/Application Support/$id" "$HOME/Library/Caches/$id"
+}
+trap clean EXIT
+trap 'exit 130' INT TERM HUP
+
+bundle() { # build number, folder: the app from `make app`, as a release would describe it
+  rm -rf "$2" && mkdir -p "$2" && cp -R "$repo/build/Nab.app" "$2/"
+  local plist="$2/Nab.app/Contents/Info.plist"
+  plutil -replace CFBundleIdentifier -string $id "$plist"
+  plutil -replace CFBundleVersion -string "$1" "$plist"
+  plutil -replace CFBundleShortVersionString -string "1.0.$1" "$plist"
+  plutil -replace SUFeedURL -string "http://localhost:$port/appcast.xml" "$plist"
+  plutil -replace SUPublicEDKey -string "$public" "$plist"
+  plutil -replace NSAppTransportSecurity -json '{"NSAllowsLocalNetworking":true}' "$plist"
+  codesign --force --sign - --requirements "=designated => identifier \"$id\"" "$2/Nab.app" 2> /dev/null
+}
+
+feed() { # key, channel
+  local signature channel=""
+  signature="$("$tools/sign_update" --ed-key-file "$1" "$site/Nab.zip")"
+  [ -z "${2:-}" ] || channel="<sparkle:channel>$2</sparkle:channel>"
+  cat > "$site/appcast.xml" <<XML
+<?xml version="1.0"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle"><channel><item>
+<title>Nab 1.0.2</title><sparkle:version>2</sparkle:version><sparkle:shortVersionString>1.0.2</sparkle:shortVersionString>$channel
+<enclosure url="http://localhost:$port/Nab.zip" type="application/octet-stream" $signature/>
+</item></channel></rss>
+XML
+}
+
+launch() { # settings as key and value. Started from here, the copy borrows the terminal's Screen Recording permission.
+  stop_app
+  rm -rf "$out/installed" "$HOME/Library/Caches/$id" && mkdir -p "$out/installed" && cp -R "$out/old/Nab.app" "$out/installed/"
+  defaults delete $id > /dev/null 2>&1
+  defaults write $id onboarding -string done
+  [ $# = 0 ] || defaults write $id "$@"
+  "$installed/Contents/MacOS/Nab" > "$out/nab.log" 2>&1 &
+  pid=$!
+  wait_for 5 offers "Quit Nab"
+}
+
+restart() {
+  feed "$out/key"; launch
+  wait_for 20 offers "Restart to Update"; say $? "a new version is downloaded without a question"
+  local front; front="$("$nab" front)"
+  "$nab" press "$pid" "Settings…"; sleep 0.7
+  screencapture -x -o -l"$("$nab" window "$pid")" "$out/settings-ready.png"
+  "$nab" press "$pid" "Restart to Update"
+  wait_for 20 relaunched; say $? "Restart to Update starts Nab again"
+  is_version 2; say $? "and it is the new version"
+  codesign --verify --deep --strict "$installed" 2> /dev/null; say $? "with a valid signature"
+  codesign -d -r- "$installed" 2>&1 | grep -q "identifier \"$id\""; say $? "and the same identity, so macOS keeps the permissions"
+  wait_for 5 offers "Check for Updates…"; say $? "the menu is back to Check for Updates…"
+  [ "$("$nab" front)" != "$pid" ]; say $? "the restart does not bring Nab to the front"
+}
+
+quit() {
+  feed "$out/key"; launch
+  wait_for 20 offers "Restart to Update"
+  "$nab" press "$pid" "Quit Nab"
+  wait_for 20 is_version 2; say $? "Quit Nab installs a waiting update"
+  sleep 1; not_running; say $? "and Nab stays closed"
+}
+
+capture() {
+  feed "$out/key"; launch
+  wait_for 20 offers "Restart to Update"
+  "$nab" press "$pid" "Capture"
+  wait_for 5 "$nab" covered "$pid" || { echo "SKIPPED  capture: the screen did not freeze. Is Screen Recording allowed for this terminal?"; failed=1; return; }
+  "$nab" quit "$pid"; sleep 1.5
+  ! gone; say $? "a quit during a capture is refused"
+  "$nab" covered "$pid"; say $? "and the capture is still there"
+  is_version 1; say $? "and nothing is installed"
+  "$nab" press "$pid" "Capture"; sleep 0.5
+  "$nab" quit "$pid"
+  wait_for 20 is_version 2; say $? "after the capture, the same quit works and installs the update"
+}
+
+refuse() {
+  "$nab" newkey "$out/wrong" > /dev/null
+  feed "$out/wrong"; launch
+  wait_for 20 grep -q "GET /Nab.zip" "$out/server.log"; sleep 3
+  ! offers "Restart to Update"; say $? "a version signed with another key is not offered"
+  "$nab" press "$pid" "Quit Nab"; wait_for 5 gone; sleep 2
+  is_version 1; say $? "and never installed"
+}
+
+nightly() {
+  feed "$out/key" nightly; launch; sleep 4
+  ! offers "Restart to Update"; say $? "Stable does not get a nightly"
+  launch nightly -bool true
+  wait_for 20 offers "Restart to Update"; say $? "Nightly does"
+}
+
+# Needs five minutes without a touch on the keyboard or the mouse.
+away() {
+  feed "$out/key"; launch
+  wait_for 20 offers "Restart to Update"
+  echo "      waiting for five minutes without input, for up to 20 minutes"
+  local now longest=0 end=$((SECONDS + 1200))
+  until relaunched || [ $SECONDS -ge $end ]; do
+    now="$("$nab" idle)"; [ "$now" -le "$longest" ] || longest=$now
+    sleep 1
+  done
+  # Nab looks once a minute, so it can need six minutes.
+  if is_version 1 && [ "$longest" -lt 360 ]; then
+    echo "SKIPPED  away: the Mac was in use. The longest pause was $longest seconds."; failed=1; return
+  fi
+  is_version 2; say $? "Nab updates itself while the user is away"
+  running > /dev/null; say $? "and it runs again"
+}
+
+scenarios=("$@"); [ $# -gt 0 ] || scenarios=(restart quit capture refuse nightly)
+for name in "${scenarios[@]}"; do
+  case $name in restart | quit | capture | refuse | nightly | away) ;; *) echo "usage: verify-update [restart quit capture refuse nightly away]"; exit 64 ;; esac
+done
+mkdir -p "$site"
+[ "$nab" -nt "$here/nab.swift" ] || swiftc -suppress-warnings -o "$nab" "$here/nab.swift" || exit 1
+"$nab" trusted || { echo "REFUSED: allow Accessibility for this terminal in System Settings."; exit 2; }
+make -C "$repo" app > "$out/make.log" 2>&1 || { grep error: "$out/make.log"; exit 1; }
+public="$("$nab" newkey "$out/key")"
+bundle 1 "$out/old"; bundle 2 "$out/new"
+rm -f "$site/Nab.zip"; ditto -c -k --sequesterRsrc --keepParent "$out/new/Nab.app" "$site/Nab.zip"
+python3 -I -m http.server $port --bind 127.0.0.1 --directory "$site" > /dev/null 2>> "$out/server.log" & server=$!
+for name in "${scenarios[@]}"; do echo "$name"; : > "$out/server.log"; $name; done
+exit $failed

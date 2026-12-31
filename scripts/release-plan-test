@@ -1,0 +1,143 @@
+#!/usr/bin/env bash
+# Checks release-plan against throwaway repos.
+set -euo pipefail
+
+plan=$(cd "$(dirname "$0")" && pwd)/release-plan
+root=$(mktemp -d)
+trap 'rm -rf "$root"' EXIT
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null
+failures=0
+
+repo() {
+  echo "$1"
+  mkdir "$root/repo"
+  cd "$root/repo"
+  git init -q -b main
+  git config user.name Test
+  git config user.email test@example.com
+}
+
+end() {
+  cd "$root"
+  rm -rf "$root/repo"
+}
+
+commits() {
+  # Naming the branch keeps equal commits on two branches from getting the same hash.
+  for _ in $(seq "$1"); do git commit -q --allow-empty -m "$(git symbolic-ref HEAD)"; done
+  git update-ref refs/remotes/origin/main HEAD
+}
+
+report() {
+  echo "  FAILED: $1"
+  failures=$((failures + 1))
+}
+
+# Every tag counts as a public release, except the ones in $taken_back.
+taken_back=
+plan() { RELEASES=$(git tag -l | grep -vxF "$taken_back" || true) "$plan" "$@"; }
+
+# gives "<arguments>" <key=value pattern>...
+gives() {
+  local out arguments=$1 pattern
+  shift
+  # shellcheck disable=SC2086
+  out=$(plan $arguments 2>&1) || { report "$arguments: $out"; return; }
+  for pattern in "$@"; do
+    grep -qxE "$pattern" <<<"$out" || report "$arguments: no $pattern in: $out"
+  done
+}
+
+releases_nothing() {
+  local out
+  out=$(plan nightly 2>/dev/null) || report "nightly failed"
+  [ -z "$out" ] || report "expected nothing, got: $out"
+}
+
+# refuses "<arguments>" <part of the message>
+refuses() {
+  local out
+  # shellcheck disable=SC2086
+  if out=$(plan $1 2>"$root/error"); then
+    report "$1 was accepted: $out"
+  elif [ -n "$out" ] || ! grep -qF -- "$2" "$root/error"; then
+    report "$1: expected '$2', got: $out $(cat "$root/error")"
+  fi
+}
+
+repo "first releases"
+commits 3
+refuses stable "no nightly"
+gives nightly channel=nightly 'version=1\.0\.0-nightly\.[0-9]{8}\.3' 'tag=v1\.0\.0-nightly\.[0-9]{8}\.3' \
+  "sha=$(git rev-parse HEAD)" build=3 previous=
+git tag v1.0.0-nightly.20260101.3
+git tag update-feed
+releases_nothing
+nightly_sha=$(git rev-parse HEAD)
+commits 2
+gives nightly build=5 previous=v1.0.0-nightly.20260101.3
+gives stable channel=stable version=1.0.0 tag=v1.0.0 "sha=$nightly_sha" build=3.1 previous=
+refuses "stable 0.9.0" "lower than v1.0.0-nightly.20260101.3"
+end
+
+repo "after a stable release"
+commits 9
+git tag v1.0.9
+git tag v1.0.10
+git tag v1.0.10-nightly.20260102.9
+refuses stable "not newer than v1.0.10"
+commits 1
+gives nightly 'version=1\.0\.11-nightly\.[0-9]{8}\.10' previous=v1.0.10-nightly.20260102.9
+# The highest build wins, also when its date or version sorts lower.
+git tag v1.0.11-nightly.20260101.10
+gives stable version=1.0.11 build=10.1 previous=v1.0.10
+gives "stable 1.1.0" version=1.1.0 tag=v1.1.0 build=10.1
+refuses "stable 1.0.10" "not higher than v1.0.10"
+refuses "stable 1.0.9" "not higher than v1.0.10"
+refuses "stable v1.1.0" "not a version"
+refuses "stable 1.1" "not a version"
+refuses "stable 1.01.0" "not a version"
+refuses "stable 1.0.9223372036854775807" "not a version"
+refuses "nightly 1.1.0" "only a stable release"
+refuses "beta" "usage"
+end
+
+repo "releases taken back"
+commits 2
+git tag v1.0.0-nightly.20260101.2
+git tag v1.0.0
+commits 2
+git tag v1.0.1-nightly.20260102.4
+taken_back=v1.0.1-nightly.20260102.4
+releases_nothing
+refuses stable "not newer than v1.0.0"
+git tag v1.0.1
+taken_back=v1.0.1
+commits 1
+gives nightly 'version=1\.0\.2-nightly\.[0-9]{8}\.5'
+taken_back=
+end
+
+repo "rewritten history"
+commits 4
+git tag v1.0.0-nightly.20260101.4
+git checkout -q --orphan rewritten
+commits 4
+refuses nightly "not higher"
+refuses stable "not on main"
+git tag v1.0.0 v1.0.0-nightly.20260101.4
+git tag -d v1.0.0-nightly.20260101.4 >/dev/null
+refuses nightly "not higher"
+commits 1
+gives nightly build=5
+end
+
+repo "shallow clone"
+commits 3
+git clone -q --depth 1 "file://$PWD" shallow
+cd shallow
+refuses nightly "full history"
+end
+
+[ "$failures" = 0 ] || { echo "$failures failed"; exit 1; }
+echo "All passed"

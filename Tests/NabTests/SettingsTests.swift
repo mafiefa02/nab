@@ -47,7 +47,7 @@ import Testing
         let shelf = Shelf(folder: folder, keep: .month)
         let (changes, changed) = AsyncStream.makeStream(of: Keep.self)
         let settings = SettingsWindow(
-            shelf: shelf, changeShortcut: { _ in nil }, pauseShortcut: { _ in }, isShortcutTaken: { false },
+            shelf: shelf, updater: nil, changeShortcut: { _ in nil }, pauseShortcut: { _ in }, isShortcutTaken: { false },
             onKeepChange: { changed.yield(.chosen) }, onMenuBarChange: {}, onClose: {}
         )
         let popUp = try #require(find(NSPopUpButton.self, in: settings.window.contentView))
@@ -68,7 +68,7 @@ import Testing
         var changes: [Bool] = []
         let settings = SettingsWindow(
             shelf: Shelf(folder: FileManager.default.temporaryDirectory.appending(path: "nab-settings-\(UUID().uuidString)"), keep: .month),
-            changeShortcut: { _ in nil }, pauseShortcut: { _ in }, isShortcutTaken: { false },
+            updater: nil, changeShortcut: { _ in nil }, pauseShortcut: { _ in }, isShortcutTaken: { false },
             onKeepChange: {}, onMenuBarChange: { changes.append(StatusItem.isWanted) }, onClose: {}
         )
         let menuBar = try #require(find(NSSwitch.self, in: settings.window.contentView))

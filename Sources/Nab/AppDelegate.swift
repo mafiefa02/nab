@@ -18,6 +18,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         onSettings: { [weak self] in self?.showSettings() },
         onOpenChange: { [weak self] in self?.windowsChanged() }
     )
+    private lazy var updater: Updater? = Updater(
+        info: Bundle.main.infoDictionary ?? [:],
+        isInUse: { [weak self] in self?.isInUse ?? false },
+        onChange: { [weak self] in self?.settings?.showUpdates() }
+    )
 
     private let focus = FocusReturn()
     private var screenshots: ScreenshotsWindow? { didSet { windowsChanged() } }
@@ -30,9 +35,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = claimShortcut()
         updateStatusItem()
         controller.warmUp()
-        MainMenu.install(settings: #selector(showSettings), guide: #selector(openGuide))
+        MainMenu.install(settings: #selector(showSettings), guide: #selector(openGuide), updates: updater?.menuItem())
         clearOldPictures()
         guide.startIfNeeded()
+        updater?.start()
     }
 
     /// Opening Nab again, from Spotlight or the Finder, or a click on its Dock icon.
@@ -52,6 +58,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// Also true while it is minimized or hidden.
     private var hasWindow: Bool { guide.isOpen || screenshots != nil || settings != nil }
 
+    /// Unfinished onboarding counts, because its window would open again after a restart.
+    private var isInUse: Bool {
+        controller.isCapturing || hasWindow || NSApp.modalWindow != nil || guide.isUnfinished
+    }
+
     /// Nab has a Dock icon and its own menus only while it has a window.
     private func windowsChanged() {
         if hasWindow {
@@ -69,17 +80,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             onScreenshots: { [weak self] in self?.showScreenshots() },
             onSettings: { [weak self] in self?.showSettings() },
             onGuide: { [weak self] in self?.guide.open() },
-            claimShortcut: { [weak self] in self?.claimShortcut() ?? false }
+            claimShortcut: { [weak self] in self?.claimShortcut() ?? false },
+            updates: updater?.menuItem()
         )
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // Asked first, because ⌘Z cannot bring back what deleteRemoved() deletes.
+        guard mayQuit() else { return .terminateCancel }
         Task {
             await screenshots?.deleteRemoved()
             await unfinished?.value
-            sender.reply(toApplicationShouldTerminate: true)
+            sender.reply(toApplicationShouldTerminate: mayQuit())
         }
         return .terminateLater
+    }
+
+    private func mayQuit() -> Bool {
+        Updater.mayQuit(isCapturing: controller.isCapturing, updater: updater)
     }
 
     private func showScreenshots() {
@@ -108,7 +126,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func showSettings() {
         settings = settings ?? SettingsWindow(
-            shelf: shelf,
+            shelf: shelf, updater: updater,
             changeShortcut: { [weak self] in self?.change(to: $0) },
             pauseShortcut: { [weak self] isPaused in
                 if isPaused { self?.hotKey = nil } else { _ = self?.claimShortcut() }

@@ -43,6 +43,10 @@ final class CaptureController {
         )
     }
 
+    var isCapturing: Bool {
+        if case .idle = session { false } else { true }
+    }
+
     /// The first capture after launch is several times slower than the rest.
     func warmUp() {
         Task {

@@ -60,15 +60,42 @@ They are in `~/Library/Application Support/com.mafiefa.nab/Screenshots`, which o
 
 Turn off **Show in menu bar** in **Settings** to hide the icon. The shortcut still captures. To get to Settings, open Nab again and press ⌘,.
 
-## Build and install
+## Install
 
-Needs macOS 26 or later and Xcode 26 or later. The look and the tone of voice are in [docs/brand.md](docs/brand.md).
+Nab needs macOS 26 or later.
+
+1. Download `Nab.zip` from the [latest release](https://github.com/mafiefa02/nab/releases/latest) and open it.
+2. Move Nab to your Applications folder. Nab cannot update itself from the Downloads folder.
+3. Open Nab. macOS says that it cannot check the app, because Nab has no Apple certificate.
+4. Open System Settings, go to **Privacy & Security**, and choose **Open Anyway**. You do this once.
+
+## Updates
+
+Nab looks for a new version once a day and downloads it. It installs the update when you have been away from your Mac for five minutes and nothing of Nab is open, or when you quit Nab. To install it at once, choose **Restart to Update** in Nab's menu. Nab never restarts during a capture.
+
+In **Settings** you can choose what you get:
+
+| Updates | |
+| --- | --- |
+| Stable | Versions that ran as a nightly first |
+| Nightly | The newest code, every night. It can have bugs. |
+| Off | Nothing, until you choose **Check for Updates…** in Nab's menu |
+
+A version that Nab has already found is still installed after you change this.
+
+To look for a new version, Nab reads one file from GitHub. The request names the version you have, and nothing about you or your screenshots.
+
+## Build it yourself
+
+You need Xcode 26 or later. The look and the tone of voice are in [docs/brand.md](docs/brand.md).
 
 ```
 make app      # builds build/Nab.app
 make install  # builds, then copies it to /Applications
 make test
 ```
+
+A copy that you build yourself does not update itself. [docs/release.md](docs/release.md) says how a release is made.
 
 ## Other apps that use ⇧⌘X
 

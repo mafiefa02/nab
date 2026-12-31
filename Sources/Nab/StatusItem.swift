@@ -18,9 +18,10 @@ final class StatusItem: NSObject, NSMenuDelegate {
     private var restoreIcon: Task<Void, Never>?
 
     /// `claimShortcut` returns whether the shortcut is ours. It is asked each time the menu opens.
+    /// `updates` is nil in a build that cannot update itself.
     init(
         onCapture: @escaping () -> Void, onScreenshots: @escaping () -> Void, onSettings: @escaping () -> Void,
-        onGuide: @escaping () -> Void, claimShortcut: @escaping () -> Bool
+        onGuide: @escaping () -> Void, claimShortcut: @escaping () -> Bool, updates: NSMenuItem?
     ) {
         self.onCapture = onCapture
         self.onScreenshots = onScreenshots
@@ -37,7 +38,8 @@ final class StatusItem: NSObject, NSMenuDelegate {
 
         let menu = NSMenu()
         menu.delegate = self
-        menu.items = [captureItem, shortcutNote, .separator(), screenshots, settings, .separator(), guide, quit]
+        menu.items = [captureItem, shortcutNote, .separator(), screenshots, settings, .separator(), guide]
+            + [updates, quit].compactMap(\.self)
         item.menu = menu
         item.button?.image = Brand.menuBarIcon
     }

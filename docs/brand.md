@@ -2,7 +2,7 @@
 
 You take a piece of the screen, and it is yours. The mark shows that: a screen with a notch, and the piece that came out of it.
 
-The colours, type and icons are in [`Sources/Nab/Brand.swift`](../Sources/Nab/Brand.swift). Use them from there. Do not copy a value into another file.
+The colours, type and icons are in [`Sources/Nab/Brand.swift`](../Sources/Nab/Brand.swift). Use them from there. Do not copy a value into another file. The app icon is the one exception, because its files cannot read Swift.
 
 ## Icons
 
@@ -15,18 +15,20 @@ The colours, type and icons are in [`Sources/Nab/Brand.swift`](../Sources/Nab/Br
 
 The menu bar icons are templates, so macOS picks black or white. Never colour them.
 
-Do not turn the mark, outline it, or put it inside another shape.
+Do not turn the mark or outline it. Apart from the app icon, do not put it inside another shape.
 
 ## Colours
 
 | Name | Light | Dark | Use it for |
 | --- | --- | --- | --- |
 | `paper` | `#F4FBF7` | `#101A16` | The background of the setup window |
-| `ink` | `#0A1F18` | `#ECFAF3` | Titles and text on paper |
+| `ink` | `#0A1F18` | `#ECFAF3` | Titles and text on paper, and the screen in the mark |
 | `quietInk` | `#4F665D` | `#9DB5AB` | Second-level text on paper |
 | `accent` | `#0B6B49` | `#6FDDAE` | The one main button, and a pressed key |
 | `onAccent` | `#FFFFFF` | `#0A1F18` | Text on the accent |
-| `shine` | `#B8F34A` | `#B8F34A` | The lifted piece in the mark. Never text or a button. |
+| `shine` | `#62A512` | `#B8F34A` | The lifted piece in the mark. Never text or a button. Light windows need the deeper green, because the lime disappears on white. |
+
+The app icon has its own background, `#1C8A62` to `#0A5B3E`, and `#164A38` to `#0B251C` in dark mode. Its piece is always `#B8F34A`.
 
 `BrandTests` checks that every text colour has a contrast of at least 4.5:1 on its background.
 
@@ -66,6 +68,6 @@ Nab talks like a calm colleague: short, exact, and out of your way.
 
 | Moment | Title | Text |
 | --- | --- | --- |
-| Permission | Turn on Nab in the list | macOS asks this for every app that takes screenshots. |
+| Setup, permission | Turn on Nab in the list | macOS asks this for every app that takes screenshots. |
 | Empty history | No screenshots yet | Press ⇧⌘X. What you copy shows up here. |
 | Failed copy | Could not copy the picture | Your marks are still there, so you can try again. |

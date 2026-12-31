@@ -10,7 +10,7 @@ enum Brand {
     static let accent = colour(light: 0x0B6B49, dark: 0x6FDDAE)
     static let onAccent = colour(light: 0xFFFFFF, dark: 0x0A1F18)
     /// The lifted piece. Too pale for text.
-    static let shine = colour(light: 0xB8F34A, dark: 0xB8F34A)
+    static let shine = colour(light: 0x62A512, dark: 0xB8F34A)
 
     // MARK: Type
 
@@ -20,8 +20,8 @@ enum Brand {
 
     // MARK: Icons
 
-    static let menuBarIcon = menuBar(.piece)
-    static let menuBarCopied = menuBar(.tick)
+    static let menuBarIcon = menuBar(.piece, description: "Nab")
+    static let menuBarCopied = menuBar(.tick, description: "Nab, copied")
 
     /// The mark in colour, for an empty state.
     static func mark(side: CGFloat) -> NSImage {
@@ -30,10 +30,10 @@ enum Brand {
 
     private enum Lifted { case piece, tick }
 
-    private static func menuBar(_ lifted: Lifted) -> NSImage {
+    private static func menuBar(_ lifted: Lifted, description: String) -> NSImage {
         let icon = image(side: grid) { drawMark(lifted, screen: .black, lifted: .black) }
         icon.isTemplate = true
-        icon.accessibilityDescription = "Nab"
+        icon.accessibilityDescription = description
         return icon
     }
 
@@ -50,14 +50,14 @@ enum Brand {
     /// The screen with a notch, and the piece that came out of it. Drawn on an 18 pt grid from the top left.
     private static func drawMark(_ lifted: Lifted, screen: NSColor, lifted colour: NSColor) {
         let rest = CGMutablePath()
-        rest.move(to: CGPoint(x: 1.5, y: 10))
+        rest.move(to: CGPoint(x: 2, y: 10))
         for (corner, next, radius) in [
-            (CGPoint(x: 1.5, y: 5), CGPoint(x: 8, y: 5), 2.0),
+            (CGPoint(x: 2, y: 5), CGPoint(x: 8, y: 5), 2.0),
             (CGPoint(x: 8, y: 5), CGPoint(x: 8, y: 10), 1),
             (CGPoint(x: 8, y: 10), CGPoint(x: 13, y: 10), 1.4),
-            (CGPoint(x: 13, y: 10), CGPoint(x: 13, y: 16.5), 1),
-            (CGPoint(x: 13, y: 16.5), CGPoint(x: 1.5, y: 16.5), 2),
-            (CGPoint(x: 1.5, y: 16.5), CGPoint(x: 1.5, y: 10), 2),
+            (CGPoint(x: 13, y: 10), CGPoint(x: 13, y: 16), 1),
+            (CGPoint(x: 13, y: 16), CGPoint(x: 2, y: 16), 2),
+            (CGPoint(x: 2, y: 16), CGPoint(x: 2, y: 10), 2),
         ] {
             rest.addArc(tangent1End: corner, tangent2End: next, radius: radius)
         }
@@ -68,17 +68,17 @@ enum Brand {
         switch lifted {
         case .piece:
             let piece = NSBezierPath(
-                roundedRect: CGRect(x: -3.1, y: -3.1, width: 6.2, height: 6.2), xRadius: 1.7, yRadius: 1.7
+                roundedRect: CGRect(x: -2.8, y: -2.8, width: 5.6, height: 5.6), xRadius: 1.5, yRadius: 1.5
             )
             piece.transform(using: AffineTransform(rotationByDegrees: 8))
-            piece.transform(using: AffineTransform(translationByX: 13, byY: 4.7))
+            piece.transform(using: AffineTransform(translationByX: 12.87, byY: 5.13))
             colour.setFill()
             piece.fill()
         case .tick:
             let tick = NSBezierPath()
-            tick.move(to: CGPoint(x: 10, y: 4.8))
-            tick.line(to: CGPoint(x: 12.1, y: 7))
-            tick.line(to: CGPoint(x: 16.1, y: 2.1))
+            tick.move(to: CGPoint(x: 10.6, y: 5))
+            tick.line(to: CGPoint(x: 12.5, y: 7))
+            tick.line(to: CGPoint(x: 15.4, y: 3.2))
             tick.lineWidth = 1.8
             tick.lineCapStyle = .round
             tick.lineJoinStyle = .round

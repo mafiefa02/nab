@@ -17,8 +17,8 @@ struct FrozenScreen {
     fileprivate let sources: [CGWindowID: SCWindow]
 
     func display(at point: CGPoint) -> FrozenDisplay {
-        displays.first { NSMouseInRect(point, $0.frame, false) }
-            ?? displays.min { point.distance(to: point.clamped(to: $0.frame)) < point.distance(to: point.clamped(to: $1.frame)) }!
+        let frame = displays.map(\.frame).display(at: point)
+        return displays.first { $0.frame == frame } ?? displays[0]
     }
 
     /// The front-most window under the pointer, unless the menu bar or the Dock is there.
@@ -26,7 +26,7 @@ struct FrozenScreen {
         let display = display(at: point)
         guard let window = stack.window(at: point) else { return nil }
         let isFullScreen = window.frame.contains(display.frame)
-        return isFullScreen || display.visibleFrame.contains(point) ? window : nil
+        return isFullScreen || display.visibleFrame.holds(point) ? window : nil
     }
 }
 
@@ -52,7 +52,9 @@ enum ScreenFreezer {
             let (frame, visibleFrame) = (screen.frame, screen.visibleFrame)
             return Task {
                 let scale = CGFloat(filter.pointPixelScale)
-                let image = try await capture(filter, size: frame.size, scale: scale)
+                let image = try await capture(
+                    filter, pixels: Selection.pixels(of: frame, on: frame, scale: scale).size
+                )
                 return FrozenDisplay(frame: frame, visibleFrame: visibleFrame, scale: scale, image: image)
             }
         }
@@ -71,22 +73,18 @@ enum ScreenFreezer {
     static func picture(of window: Window, on display: FrozenDisplay, in screen: FrozenScreen) async -> Picture? {
         guard let selection = Selection(window.frame, on: display.frame, scale: display.scale) else { return nil }
         let still = Picture(cropping: display, to: selection)
+        let whole = Selection.pixels(of: window.frame, on: display.frame, scale: display.scale)
         guard let source = screen.sources[window.id],
-              let image = try? await capture(
-                  SCContentFilter(desktopIndependentWindow: source), size: window.frame.size, scale: display.scale
-              )
+              let image = try? await capture(SCContentFilter(desktopIndependentWindow: source), pixels: whole.size),
+              let visible = image.cropping(to: selection.pixels.offsetBy(dx: -whole.minX, dy: -whole.minY))
         else { return still }
-
-        let left = ((window.frame.minX - display.frame.minX) * display.scale).rounded()
-        let top = ((display.frame.maxY - window.frame.maxY) * display.scale).rounded()
-        guard let visible = image.cropping(to: selection.pixels.offsetBy(dx: -left, dy: -top)) else { return still }
         return Picture(image: visible, rect: selection.rect, display: display)
     }
 
-    private static func capture(_ filter: SCContentFilter, size: CGSize, scale: CGFloat) async throws -> CGImage {
+    private static func capture(_ filter: SCContentFilter, pixels: CGSize) async throws -> CGImage {
         let configuration = SCStreamConfiguration()
-        configuration.width = Int((size.width * scale).rounded())
-        configuration.height = Int((size.height * scale).rounded())
+        configuration.width = Int(pixels.width)
+        configuration.height = Int(pixels.height)
         configuration.captureResolution = .best
         configuration.showsCursor = false
         configuration.ignoreShadowsSingleWindow = true

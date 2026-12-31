@@ -38,7 +38,7 @@ nonisolated struct WindowStack {
     }
 
     func window(at point: CGPoint) -> Window? {
-        windows.first { $0.frame.contains(point) }
+        windows.first { $0.frame.holds(point) }
     }
 
     func next(after current: Window?, backwards: Bool) -> Window? {

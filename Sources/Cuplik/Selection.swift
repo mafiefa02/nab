@@ -11,19 +11,22 @@ nonisolated struct Selection: Equatable {
     init?(_ area: CGRect, on display: CGRect, scale: CGFloat) {
         let area = area.intersection(display)
         guard !area.isNull else { return nil }
+        pixels = Self.pixels(of: area, on: display, scale: scale)
+        guard !pixels.isEmpty else { return nil }
+        rect = CGRect(
+            x: pixels.minX / scale, y: ((display.height * scale).rounded() - pixels.maxY) / scale,
+            width: pixels.width / scale, height: pixels.height / scale
+        )
+    }
+
+    /// Rounds each edge, not the size, so that neighbours always meet. May reach past the display.
+    static func pixels(of area: CGRect, on display: CGRect, scale: CGFloat) -> CGRect {
         let left = ((area.minX - display.minX) * scale).rounded()
         let right = ((area.maxX - display.minX) * scale).rounded()
         let bottom = ((area.minY - display.minY) * scale).rounded()
         let top = ((area.maxY - display.minY) * scale).rounded()
-        guard right > left, top > bottom else { return nil }
-
-        rect = CGRect(
-            x: left / scale, y: bottom / scale,
-            width: (right - left) / scale, height: (top - bottom) / scale
-        )
-        pixels = CGRect(
-            x: left, y: (display.height * scale).rounded() - top,
-            width: right - left, height: top - bottom
+        return CGRect(
+            x: left, y: (display.height * scale).rounded() - top, width: right - left, height: top - bottom
         )
     }
 

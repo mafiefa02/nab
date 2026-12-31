@@ -53,4 +53,14 @@ struct SelectionTests {
         #expect(Selection(from: start, to: CGPoint(x: 102, y: 102), on: display, scale: 2) == nil)
         #expect(Selection(from: start, to: CGPoint(x: 300, y: 100), on: display, scale: 2) == nil)
     }
+
+    @Test func aWindowAtAFractionalPlaceHasAsManyPixelsAsItsRect() throws {
+        let window = CGRect(x: 100.4, y: 50.3, width: 300.2, height: 200.4)
+        for scale in [1, 2] as [CGFloat] {
+            let whole = Selection.pixels(of: window, on: display, scale: scale)
+            let selection = try #require(Selection(window, on: display, scale: scale))
+            #expect(whole == selection.pixels)
+            #expect(selection.rect.width * scale == whole.width && selection.rect.height * scale == whole.height)
+        }
+    }
 }

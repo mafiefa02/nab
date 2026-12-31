@@ -22,4 +22,27 @@ nonisolated extension CGRect {
     }
 
     var area: CGFloat { isNull ? 0 : width * height }
+
+    /// Whether a pointer at this position is on this display or window. The top
+    /// edge counts and the bottom one does not, because AppKit places the pointer that way.
+    func holds(_ point: CGPoint) -> Bool {
+        minX <= point.x && point.x < maxX && minY < point.y && point.y <= maxY
+    }
+
+    /// Moved so that enough of it to grab stays inside `bounds`.
+    func reachable(in bounds: CGRect, by margin: CGFloat = 20) -> CGRect {
+        let (x, y) = (min(margin, width, bounds.width), min(margin, height, bounds.height))
+        var moved = self
+        moved.origin.x = min(max(minX, bounds.minX + x - width), bounds.maxX - x)
+        moved.origin.y = min(max(minY, bounds.minY + y - height), bounds.maxY - y)
+        return moved
+    }
+}
+
+nonisolated extension [CGRect] {
+    /// The display that holds a point, or the nearest one. Everything that asks must ask here.
+    func display(at point: CGPoint) -> CGRect? {
+        first { $0.holds(point) }
+            ?? self.min { point.distance(to: point.clamped(to: $0)) < point.distance(to: point.clamped(to: $1)) }
+    }
 }

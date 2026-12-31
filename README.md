@@ -56,7 +56,7 @@ They are in `~/Library/Application Support/com.mafiefa.nab/Screenshots`, which o
 
 ## Build and install
 
-Needs macOS 26 or later and Xcode 26 or later.
+Needs macOS 26 or later and Xcode 26 or later. The look and the tone of voice are in [docs/brand.md](docs/brand.md).
 
 ```
 make app      # builds build/Nab.app

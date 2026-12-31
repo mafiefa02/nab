@@ -94,7 +94,7 @@ import Testing
             let current = "You have Nab 1.0.1-nightly.20261231.57."
             let choices: [(String, Updater.Track, Set<String>, String)] = [
                 ("Nightly", .nightly, ["nightly"], "Nightly versions come from the newest code and can have bugs."),
-                ("Off", .off, [], "To look for a new one, choose Check for Updates… in the Nab menu."),
+                ("Off", .off, ["nightly"], "To look for a new one, choose Check for Updates… in the Nab menu."),
                 ("Stable", .stable, [], "The next stable version replaces it."),
             ]
             for (title, track, channels, note) in choices {

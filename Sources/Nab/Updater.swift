@@ -47,15 +47,21 @@ final class Updater: NSObject, SPUUpdaterDelegate, NSMenuItemValidation {
     var track: Track {
         get {
             guard sparkle.updater.automaticallyChecksForUpdates else { return .off }
-            return UserDefaults.standard.bool(forKey: "nightly") ? .nightly : .stable
+            return isNightly ? .nightly : .stable
         }
         set {
-            UserDefaults.standard.set(newValue == .nightly, forKey: "nightly")
             sparkle.updater.automaticallyChecksForUpdates = newValue != .off
+            // Off keeps the kind, because Sparkle looks at once when the channels change.
             guard newValue != .off else { return }
+            isNightly = newValue == .nightly
             sparkle.updater.automaticallyDownloadsUpdates = true
             if !sparkle.updater.sessionInProgress { sparkle.updater.checkForUpdatesInBackground() }
         }
+    }
+
+    private var isNightly: Bool {
+        get { UserDefaults.standard.bool(forKey: "nightly") }
+        set { UserDefaults.standard.set(newValue, forKey: "nightly") }
     }
 
     /// The downloaded update, until it is installed.
@@ -125,7 +131,7 @@ final class Updater: NSObject, SPUUpdaterDelegate, NSMenuItemValidation {
     // MARK: Sparkle
 
     func allowedChannels(for updater: SPUUpdater) -> Set<String> {
-        track == .nightly ? ["nightly"] : []
+        isNightly ? ["nightly"] : []
     }
 
     func updater(

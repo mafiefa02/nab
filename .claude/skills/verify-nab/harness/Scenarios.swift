@@ -726,6 +726,7 @@ func openScreenshots() throws -> CGRect {
 
 func history() async throws {
     let first = try copySelection()
+    check(policyBecomes(.accessory), "without a window, Nab has no Dock icon")
     check(waitUntil(2) { savedPictures().count == 1 } != nil, "a copy is saved")
     check(first != nil && (try? Data(contentsOf: savedPictures()[0])) == first, "the file is byte for byte what the clipboard got")
 
@@ -743,6 +744,7 @@ func history() async throws {
     nabMayBeInFront = true
     defer { nabMayBeInFront = false }
     let frame = try openScreenshots()
+    check(policyBecomes(.regular), "with a window open, it has one")
     try await save("history-window", frame)
     try key(kVK_Space)
     pump(0.4)
@@ -759,10 +761,17 @@ func history() async throws {
     let again = try copied { try key(kVK_Return) }
     check(again != nil && pasteboard.data(forType: .png) == first, "Right and Return copy the older picture, byte for byte")
     check(isBackWithUs(), "Return closes the window and the app before it is in front again")
+    check(policyBecomes(.accessory), "and the Dock icon goes")
     pump(0.5)
     check(savedPictures().count == 2, "copying again saves no second file")
 
     _ = try openScreenshots()
+    try key(kVK_ANSI_M, .maskCommand)
+    check(waitUntil(2) { nabWindow("Screenshots") == nil } != nil, "⌘M minimizes the window")
+    check(policyBecomes(.regular), "and the Dock icon stays")
+    try await reopenNab()
+    check(waitUntil(2) { nabWindow("Screenshots") != nil && keyWindowTitle()?.hasPrefix("Screenshots") == true } != nil, "opening Nab again brings it back")
+    pump(0.5)
     try key(kVK_Delete)
     try key(kVK_ANSI_Z, .maskCommand)
     pump(0.2)
@@ -793,6 +802,7 @@ func history() async throws {
     check(keyWindowTitle()?.hasPrefix("Screenshots") == true, "after that capture the keyboard is back in Nab's window")
     try key(kVK_ANSI_H, .maskCommand)
     check(isBackWithUs(), "⌘H hides Nab")
+    check(policyBecomes(.regular), "and the Dock icon stays")
     try open()
     try key(kVK_Escape)
     closes("a capture opens and closes while Nab is hidden")
@@ -850,9 +860,11 @@ func settings() async throws {
     pump(0.3)
     try key(kVK_Escape)
     pump(0.2)
+    check(policyBecomes(.regular), "closing one of two windows keeps the Dock icon")
     try await save("history-not-kept", nabWindow("Screenshots") ?? .zero)
     try key(kVK_Escape)
     check(isBackWithUs(), "Escape closes both windows, one after the other")
+    check(policyBecomes(.accessory), "and the Dock icon goes with the last one")
 
     try key(kVK_ANSI_X, shortcut)
     pump(0.5)
@@ -888,6 +900,7 @@ func onboarding() async throws {
     try launchApp(.new)
     guard waitUntil(3, { card() != nil }) != nil, let number = card()?.number else { throw Abort("no window opened on first launch") }
     check(true, "a window opens on first launch")
+    check(policyBecomes(.regular), "with a Dock icon")
 
     // Nab may have come to the front. Input is only sent while we are there, and our floor must stay behind the card.
     NSApp.activate(ignoringOtherApps: true)
@@ -915,4 +928,5 @@ func onboarding() async throws {
     try launchApp(.again)
     pump(1)
     check(card() == nil, "no window opens on the next launch")
+    check(policyBecomes(.accessory), "and no Dock icon shows")
 }

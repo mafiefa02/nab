@@ -382,6 +382,20 @@ func keyWindowTitle() -> String? {
     return value(window as! AXUIElement, "AXTitle") as? String
 }
 
+/// Whether our Nab gets a Dock icon and its own menus: `.regular` with them, `.accessory` without.
+func policyBecomes(_ policy: NSApplication.ActivationPolicy) -> Bool {
+    waitUntil(2) { NSRunningApplication(processIdentifier: app!.processIdentifier)?.activationPolicy == policy } != nil
+}
+
+/// Opens Nab the way Spotlight, the Finder and the Dock do.
+func reopenNab() async throws {
+    let opened = try await NSWorkspace.shared.openApplication(at: state.appendingPathComponent("Nab.app"), configuration: .init())
+    guard opened.processIdentifier == app?.processIdentifier else {
+        opened.terminate()
+        throw Abort("macOS started a second Nab instead of opening the running one again")
+    }
+}
+
 /// What our Nab saved, oldest first.
 func savedPictures() -> [URL] {
     let files = (try? FileManager.default.contentsOfDirectory(at: testStorage.appending(path: "Screenshots"), includingPropertiesForKeys: nil)) ?? []

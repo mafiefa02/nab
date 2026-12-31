@@ -5,9 +5,10 @@ Three settings: the capture shortcut, how long screenshots are kept, and launch 
 ## Sub-features
 - `shortcut`: new keys work at once and after closing, the old ones stop
 - `keep`: "Don't keep" asks first, deletes what was saved, and later copies are not saved
+- `dock`: the Dock icon stays until the last of two windows closes
 
 ## How to get to it (user POV)
-⌘, in the screenshots window, or Settings in the menu.
+⌘, in any window of Nab, or Settings in either of its menus.
 
 ## Driving it with verify
 Preconditions: none beyond the doctor.

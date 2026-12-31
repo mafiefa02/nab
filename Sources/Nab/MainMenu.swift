@@ -1,19 +1,48 @@
 import AppKit
 
-/// Never seen, because Nab has no menu bar of its own. It gives Nab's windows their usual ⌘ keys.
+/// Seen only while Nab has a window. It also gives those windows their usual ⌘ keys.
 enum MainMenu {
-    static func make(settings: Selector) -> NSMenu {
-        let menu = NSMenu()
-        for items in [
-            [("Settings…", settings, ","), ("Hide Nab", #selector(AppDelegate.hideNab), "h"), ("Quit Nab", #selector(NSApplication.terminate), "q")],
-            [("Undo", Selector(("undo:")), "z"), ("Copy", #selector(NSText.copy(_:)), "c"), ("Select All", #selector(NSText.selectAll), "a")],
-            [("Close", #selector(NSWindow.performClose), "w"), ("Minimize", #selector(NSWindow.performMiniaturize), "m")],
-        ] {
+    /// The windows handle Undo and Copy themselves. Nothing in them can be redone, so there is no Redo.
+    static func install(settings: Selector, guide: Selector) {
+        let nab = menu("Nab", [
+            NSMenuItem(title: "Settings…", action: settings, keyEquivalent: ","),
+            NSMenuItem(title: "Getting Started…", action: guide, keyEquivalent: ""),
+            .separator(),
+            NSMenuItem(title: "Hide Nab", action: #selector(NSApplication.hide), keyEquivalent: "h"),
+            hideOthers(),
+            NSMenuItem(title: "Show All", action: #selector(NSApplication.unhideAllApplications), keyEquivalent: ""),
+            .separator(),
+            NSMenuItem(title: "Quit Nab", action: #selector(NSApplication.terminate), keyEquivalent: "q"),
+        ])
+        let edit = menu("Edit", [
+            NSMenuItem(title: "Undo", action: Selector(("undo:")), keyEquivalent: "z"),
+            .separator(),
+            NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"),
+            NSMenuItem(title: "Select All", action: #selector(NSText.selectAll), keyEquivalent: "a"),
+        ])
+        let window = menu("Window", [
+            NSMenuItem(title: "Minimize", action: #selector(NSWindow.performMiniaturize), keyEquivalent: "m"),
+            NSMenuItem(title: "Close", action: #selector(NSWindow.performClose), keyEquivalent: "w"),
+        ])
+        let bar = NSMenu()
+        for menu in [nab, edit, window] {
             let item = NSMenuItem()
-            item.submenu = NSMenu()
-            item.submenu?.items = items.map { NSMenuItem(title: $0.0, action: $0.1, keyEquivalent: $0.2) }
-            menu.addItem(item)
+            item.submenu = menu
+            bar.addItem(item)
         }
+        NSApp.mainMenu = bar
+        NSApp.windowsMenu = window
+    }
+
+    private static func menu(_ title: String, _ items: [NSMenuItem]) -> NSMenu {
+        let menu = NSMenu(title: title)
+        menu.items = items
         return menu
+    }
+
+    private static func hideOthers() -> NSMenuItem {
+        let item = NSMenuItem(title: "Hide Others", action: #selector(NSApplication.hideOtherApplications), keyEquivalent: "h")
+        item.keyEquivalentModifierMask = [.command, .option]
+        return item
     }
 }

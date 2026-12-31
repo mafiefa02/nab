@@ -16,13 +16,8 @@ final class FocusReturn {
         previous = app
     }
 
-    /// Call while a window closes. Does nothing if another one is still open.
-    func giveBack() {
-        if NSApp.windows.count(where: { $0.isVisible && $0.styleMask.contains(.titled) }) <= 1 { bringBack() }
-    }
-
     /// Left to itself, macOS may pick a different app.
-    func bringBack() {
+    func giveBack() {
         guard NSApp.isActive, let previous, !previous.isTerminated else { return }
         NSApp.yieldActivation(to: previous)
         previous.activate(from: .current)

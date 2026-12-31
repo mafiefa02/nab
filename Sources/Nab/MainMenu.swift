@@ -5,7 +5,7 @@ enum MainMenu {
     static func make(settings: Selector) -> NSMenu {
         let menu = NSMenu()
         for items in [
-            [("Settings…", settings, ","), ("Hide Nab", #selector(NSApplication.hide), "h"), ("Quit Nab", #selector(NSApplication.terminate), "q")],
+            [("Settings…", settings, ","), ("Hide Nab", #selector(AppDelegate.hideNab), "h"), ("Quit Nab", #selector(NSApplication.terminate), "q")],
             [("Undo", Selector(("undo:")), "z"), ("Copy", #selector(NSText.copy(_:)), "c"), ("Select All", #selector(NSText.selectAll), "a")],
             [("Close", #selector(NSWindow.performClose), "w"), ("Minimize", #selector(NSWindow.performMiniaturize), "m")],
         ] {

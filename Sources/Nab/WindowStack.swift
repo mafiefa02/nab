@@ -20,7 +20,6 @@ nonisolated struct WindowStack {
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
         let windows = (list as? [[CFString: Any]] ?? []).compactMap { info -> Window? in
             guard info[kCGWindowLayer] as? Int == 0,
-                  info[kCGWindowOwnerPID] as? pid_t != getpid(),
                   info[kCGWindowAlpha] as? Double ?? 1 > 0.01,
                   let id = info[kCGWindowNumber] as? CGWindowID,
                   let bounds = info[kCGWindowBounds] as? NSDictionary,

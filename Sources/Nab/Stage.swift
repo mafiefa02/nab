@@ -125,6 +125,7 @@ final class Overlay: NSPanel {
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
         animationBehavior = .none
         hidesOnDeactivate = false
+        canHide = false // or showing it would bring back Nab's other windows after ⌘H
         isReleasedWhenClosed = false
         hasShadow = false
         contentView = view

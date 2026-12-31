@@ -3,9 +3,7 @@ import ImageIO
 import UniformTypeIdentifiers
 
 enum Clipboard {
-    struct WriteFailed: LocalizedError {
-        let errorDescription: String? = "The picture could not be put on the clipboard."
-    }
+    struct WriteFailed: Error {}
 
     static func png(_ image: CGImage, scale: CGFloat) throws -> Data {
         let data = NSMutableData()

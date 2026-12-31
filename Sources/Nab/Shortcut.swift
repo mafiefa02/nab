@@ -50,9 +50,14 @@ struct Shortcut: Equatable {
     var isUsedByMacOS: Bool {
         var list: Unmanaged<CFArray>?
         guard CopySymbolicHotKeys(&list) == noErr, let keys = list?.takeRetainedValue() as? [[String: Any]] else { return false }
+        // macOS lists fn with F11 and the arrows, although they are pressed without it.
+        let hasHiddenFn = Self.functionKeys.contains(keyCode)
+            || [kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow].contains(keyCode)
+        let same = [carbonModifiers, hasHiddenFn ? carbonModifiers | Int(kEventKeyModifierFnMask) : carbonModifiers]
         return keys.contains {
-            $0[kHISymbolicHotKeyEnabled] as? Bool == true && $0[kHISymbolicHotKeyCode] as? Int == keyCode
-                && $0[kHISymbolicHotKeyModifiers] as? Int == carbonModifiers
+            guard $0[kHISymbolicHotKeyEnabled] as? Bool == true, $0[kHISymbolicHotKeyCode] as? Int == keyCode,
+                  let modifiers = $0[kHISymbolicHotKeyModifiers] as? Int else { return false }
+            return same.contains(modifiers)
         }
     }
 

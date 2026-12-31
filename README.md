@@ -1,4 +1,4 @@
-# Cuplik
+# Nab
 
 A small Mac app for screenshots. Press **⇧⌘X**, pick a window, an area or the whole screen, mark it up, and press **Return** to copy it. It lives in the menu bar and saves no files.
 
@@ -39,17 +39,17 @@ Blur paints solid blocks over the area. Their colour comes from just outside it,
 Needs macOS 26 or later and Xcode 26 or later.
 
 ```
-make app      # builds build/Cuplik.app
+make app      # builds build/Nab.app
 make install  # builds, then copies it to /Applications
 make test
 ```
 
 ## Other apps that use ⇧⌘X
 
-Only one app can use the shortcut well. If another one has it, turn it off there. The Cuplik menu shows a note when macOS reports the clash, but macOS does not always do so, and then both apps react.
+Only one app can use the shortcut well. If another one has it, turn it off there. The Nab menu shows a note when macOS reports the clash, but macOS does not always do so, and then both apps react.
 
 ## Permission
 
-Cuplik needs **Screen Recording**. Press ⇧⌘X once and follow the message, or turn on Cuplik in System Settings, under Privacy & Security > Screen & System Audio Recording. Then quit Cuplik and open it again.
+Nab needs **Screen Recording**. Press ⇧⌘X once and follow the message, or turn on Nab in System Settings, under Privacy & Security > Screen & System Audio Recording. Then quit Nab and open it again.
 
-The app is signed without a certificate, under the fixed name `com.mafiefa.cuplik`, so macOS keeps the permission after a rebuild; the tradeoff is that another app on this Mac that claims the same name would match it too. To sign with a certificate instead, run `make app SIGN_ID="Your Identity"`.
+The app is signed without a certificate, under the fixed name `com.mafiefa.nab`, so macOS keeps the permission after a rebuild; the tradeoff is that another app on this Mac that claims the same name would match it too. To sign with a certificate instead, run `make app SIGN_ID="Your Identity"`.

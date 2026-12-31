@@ -1,5 +1,5 @@
 --------------------------- MODULE CaptureSession ---------------------------
-(* Models Sources/Cuplik/CaptureController.swift and the input paths of      *)
+(* Models Sources/Nab/CaptureController.swift and the input paths of      *)
 (* Stage.swift. All of that code runs on the main actor, so everything       *)
 (* between two awaits is one step here. A capture finishes in two steps:     *)
 (* the system answers (Answer), then the task resumes on the main actor      *)

@@ -5,10 +5,10 @@ enum Alerts {
     static func permissionNeeded() {
         CGRequestScreenCaptureAccess()
         let alert = NSAlert()
-        alert.messageText = "Cuplik needs Screen Recording permission"
+        alert.messageText = "Nab needs Screen Recording permission"
         alert.informativeText = """
-            Turn on Cuplik in System Settings, under Privacy & Security > Screen & System Audio Recording. \
-            Then quit Cuplik and open it again.
+            Turn on Nab in System Settings, under Privacy & Security > Screen & System Audio Recording. \
+            Then quit Nab and open it again.
             """
         alert.addButton(withTitle: "Open System Settings")
         alert.addButton(withTitle: "Not Now")

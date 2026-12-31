@@ -1,6 +1,6 @@
 import AppKit
 import Testing
-@testable import Cuplik
+@testable import Nab
 
 @MainActor struct TextFieldTests {
     @Test func undoInOneTextDoesNotReachIntoAnother() throws {

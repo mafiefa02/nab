@@ -34,7 +34,7 @@ final class HotKey {
         // reports one with an app that asked for the same. With any other app,
         // this succeeds and both apps react.
         let registered = RegisterEventHotKey(
-            UInt32(keyCode), UInt32(modifiers), EventHotKeyID(signature: 0x4350_4C4B, id: id),
+            UInt32(keyCode), UInt32(modifiers), EventHotKeyID(signature: 0x4E41_4220, id: id),
             GetApplicationEventTarget(), OptionBits(kEventHotKeyExclusive), &hotKey
         )
         guard registered == noErr else { return nil }

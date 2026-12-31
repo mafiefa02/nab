@@ -74,7 +74,7 @@ struct Snapshot: Codable {
             [entry("public.utf8-plain-text", Data("Sample text é 日本".utf8)), entry("public.html", Data("<b>Sample</b>".utf8)),
              entry("public.rtf", Data("{\\rtf1 Sample}".utf8))],
             [entry("public.png", image.representation(using: .png, properties: [:])), entry("public.tiff", image.tiffRepresentation)],
-            [entry("com.example.cuplik-verify", Data((0..<5000).map { UInt8($0 % 251) })), entry("public.utf8-plain-text", Data("third".utf8))],
+            [entry("com.example.nab-verify", Data((0..<5000).map { UInt8($0 % 251) })), entry("public.utf8-plain-text", Data("third".utf8))],
         ])
     }
 }

@@ -1,6 +1,6 @@
 import CoreGraphics
 import Testing
-@testable import Cuplik
+@testable import Nab
 
 struct PickingTests {
     let front = Window(id: 1, frame: CGRect(x: 100, y: 100, width: 300, height: 200))

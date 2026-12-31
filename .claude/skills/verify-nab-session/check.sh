@@ -17,7 +17,7 @@ echo "$sum  $jar" | shasum -a 256 -c - >/dev/null || { echo "tla2tools.jar does 
 
 status=0
 synced=$(cat synced-commit)
-if ! git -C "$repo" diff --quiet "$synced" -- Sources/Cuplik/CaptureController.swift Sources/Cuplik/Stage.swift Sources/Cuplik/Editor.swift; then
+if ! git -C "$repo" diff --quiet "$synced" -- Sources/Nab/CaptureController.swift Sources/Nab/Stage.swift Sources/Nab/Editor.swift; then
   echo "OUT OF DATE  covered code changed since $synced. Compare it with the model before trusting a pass."
   status=2
 fi

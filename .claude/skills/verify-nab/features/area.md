@@ -18,4 +18,4 @@ Preconditions: none beyond the doctor.
 
 ## Gotchas
 - The first ⇧⌘X after launch is slower, about 150 ms against 100 ms.
-- Escape sent within a few milliseconds of ⇧⌘X arrives before Cuplik has the shortcut. The scenario waits 25 ms.
+- Escape sent within a few milliseconds of ⇧⌘X arrives before Nab has the shortcut. The scenario waits 25 ms.

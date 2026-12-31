@@ -1,6 +1,6 @@
 ---
-name: verify-cuplik-session
-description: Formally checks Cuplik's capture session (freeze, pick, capture window, edit, copy, cancel) with a small TLA+ model. Use before merging any change to CaptureController.swift, or to how Stage.swift or Editor.swift start, cancel, reselect or copy.
+name: verify-nab-session
+description: Formally checks Nab's capture session (freeze, pick, capture window, edit, copy, cancel) with a small TLA+ model. Use before merging any change to CaptureController.swift, or to how Stage.swift or Editor.swift start, cancel, reselect or copy.
 ---
 
 # Verify the capture session
@@ -20,7 +20,7 @@ Captures finish at unpredictable moments. The user can press Escape or ⇧⌘X w
 ## Run
 
 ```
-.claude/skills/verify-cuplik-session/check.sh
+.claude/skills/verify-nab-session/check.sh
 ```
 
 It takes about 15 seconds and needs Java 11 or later. The first run downloads TLC 1.7.4 and checks its checksum. Expect one `PASS` and six `CAUGHT`. Each `CAUGHT` line removes one safeguard from the model and shows that the check notices.
@@ -52,4 +52,4 @@ One step in the model is the code between two `await`s, because all of it runs o
 
 ## Limits
 
-Up to 5 captures and 2 marks per run. It assumes that macOS always answers a capture request, and that a closed overlay receives no more keys. It does not cover pictures, drawing, text typing, the pointer, permissions or alerts. Unit tests and `verify-cuplik` cover some of those.
+Up to 5 captures and 2 marks per run. It assumes that macOS always answers a capture request, and that a closed overlay receives no more keys. It does not cover pictures, drawing, text typing, the pointer, permissions or alerts. Unit tests and `verify-nab` cover some of those.

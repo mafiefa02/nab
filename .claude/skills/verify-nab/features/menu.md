@@ -12,7 +12,7 @@ A menu with Capture, Launch at Login and Quit. The icon turns into a tick after 
 Click the dashed rectangle in the menu bar.
 
 ## Driving it with verify
-Preconditions: none beyond the doctor. The harness takes ⇧⌘X itself before it starts Cuplik.
+Preconditions: none beyond the doctor. The harness takes ⇧⌘X itself before it starts Nab.
 - `verify run menu`: all lines PASS. It saves no pictures, because the menu bar is the user's.
 
 ## Gotchas

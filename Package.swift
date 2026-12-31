@@ -2,14 +2,14 @@
 import PackageDescription
 
 let package = Package(
-    name: "Cuplik",
+    name: "Nab",
     platforms: [.macOS(.v26)],
     targets: [
         .executableTarget(
-            name: "Cuplik",
+            name: "Nab",
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),
-        .testTarget(name: "CuplikTests", dependencies: ["Cuplik"]),
+        .testTarget(name: "NabTests", dependencies: ["Nab"]),
     ],
     swiftLanguageModes: [.v6]
 )

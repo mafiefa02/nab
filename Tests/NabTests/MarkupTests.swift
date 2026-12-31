@@ -1,6 +1,6 @@
 import CoreGraphics
 import Testing
-@testable import Cuplik
+@testable import Nab
 
 @MainActor struct MarkupTests {
     /// Fine black and white stripes, the worst case for hiding detail.

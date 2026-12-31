@@ -27,7 +27,7 @@ func shortcutIsFree() -> Bool {
 /// Reasons not to run. Changes nothing.
 func problems() -> [String] {
     var found: [String] = []
-    for pid in processes(named: "cuplik") { found.append("another Cuplik is running (pid \(pid)). Quit it first.") }
+    for pid in processes(named: "nab") { found.append("another Nab is running (pid \(pid)). Quit it first.") }
     for pid in processes(named: "vorssaint") {
         found.append("Vorssaint is running (pid \(pid)) and also uses ⇧⌘X. macOS cannot always report that clash. Quit it first.")
     }
@@ -119,7 +119,7 @@ func run(_ names: [String]) async {
             watchdog.resume()
             if scenario.launches { try launchApp() }
             try await scenario.body()
-            check(app?.isRunning == true, "Cuplik is still running")
+            check(app?.isRunning == true, "Nab is still running")
             check(leakedKeys == 0, "no key reached the app in front (\(leakedKeys))")
             check(NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid(), "the app in front never changed")
             stopApp()
@@ -147,7 +147,7 @@ do {
         for (index, item) in try Snapshot.current().items.enumerated() {
             print("  item \(index + 1):", item.map { "\($0.type) (\($0.data.count) bytes)" }.joined(separator: ", "))
         }
-    case "hog": // See failedCopy. Pauses our Cuplik again and again and clears the clipboard in each pause.
+    case "hog": // See failedCopy. Pauses our Nab again and again and clears the clipboard in each pause.
         let pid = pid_t(arguments[1])!
         while getppid() != 1 {
             kill(pid, SIGSTOP)

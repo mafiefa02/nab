@@ -17,7 +17,7 @@ final class StatusItem: NSObject, NSMenuDelegate {
 
         let capture = NSMenuItem(title: "Capture", action: #selector(capture), keyEquivalent: "x")
         capture.keyEquivalentModifierMask = [.command, .shift]
-        let quit = NSMenuItem(title: "Quit Cuplik", action: #selector(NSApplication.terminate), keyEquivalent: "q")
+        let quit = NSMenuItem(title: "Quit Nab", action: #selector(NSApplication.terminate), keyEquivalent: "q")
         capture.target = self
         loginItem.target = self
 
@@ -48,7 +48,7 @@ final class StatusItem: NSObject, NSMenuDelegate {
     }
 
     private func show(symbol: String) {
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Cuplik")
+        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Nab")
         image?.isTemplate = true
         item.button?.image = image
     }

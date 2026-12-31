@@ -321,7 +321,7 @@ func textStaysReachable(_ reference: CGImage) async throws {
     check(difference(image?.cropping(to: strip.intersection(edge)), reference.cropping(to: edge.offsetBy(dx: selection.minX * S, dy: selection.minY * S)), tolerance: 2) > 10, "text dragged past the edge stays reachable")
 }
 
-/// Makes the clipboard refuse Cuplik's picture by taking it over in the middle of the write, as another app might.
+/// Makes the clipboard refuse Nab's picture by taking it over in the middle of the write, as another app might.
 func failedCopy(_ reference: CGImage) async throws {
     func children(_ element: AXUIElement, _ name: String) -> [AXUIElement] {
         var value: CFTypeRef?
@@ -646,7 +646,7 @@ func menu() async throws {
     func children(_ element: AXUIElement) -> [AXUIElement] { value(element, "AXChildren") as? [AXUIElement] ?? [] }
     func press(_ element: AXUIElement) { DispatchQueue.global().async { AXUIElementPerformAction(element, kAXPressAction as CFString) } }
 
-    // Take the shortcut before Cuplik starts, as another app would.
+    // Take the shortcut before Nab starts, as another app would.
     var taken: EventHotKeyRef?
     RegisterEventHotKey(
         UInt32(kVK_ANSI_X), UInt32(cmdKey | shiftKey), EventHotKeyID(signature: 0x5646_5259, id: 2),
@@ -657,7 +657,7 @@ func menu() async throws {
 
     let process = AXUIElementCreateApplication(app!.processIdentifier)
     guard let bar = value(process, "AXExtrasMenuBar"), let item = children(bar as! AXUIElement).first else {
-        throw Abort("Cuplik has no menu bar item")
+        throw Abort("Nab has no menu bar item")
     }
     func titles() -> [String] { children(item).first.map(children)?.compactMap { value($0, "AXTitle") as? String }.filter { !$0.isEmpty } ?? [] }
     func openMenu() -> [String] {
@@ -669,11 +669,11 @@ func menu() async throws {
     func closeMenu() throws { try key(kVK_Escape); pump(0.3); leakedKeys = 0 }
 
     let clash = "⇧⌘X is used by another app"
-    check(openMenu() == ["Capture", clash, "Launch at Login", "Quit Cuplik"], "the menu says the shortcut is taken")
+    check(openMenu() == ["Capture", clash, "Launch at Login", "Quit Nab"], "the menu says the shortcut is taken")
     try closeMenu()
     if let reference = taken { UnregisterEventHotKey(reference) }
     taken = nil
-    check(openMenu() == ["Capture", "Launch at Login", "Quit Cuplik"], "opening the menu claims a freed shortcut and drops the note")
+    check(openMenu() == ["Capture", "Launch at Login", "Quit Nab"], "opening the menu claims a freed shortcut and drops the note")
     try closeMenu()
     try open()
     try key(kVK_Escape)
@@ -705,6 +705,6 @@ func menu() async throws {
         check(difference(idle, confirming, tolerance: 40) > 20, "the icon changes after copying")
         check(difference(idle, after, tolerance: 40) == 0, "and changes back about a second later")
     } else {
-        note("SKIPPED the icon check: the menu bar has no room to show Cuplik's icon")
+        note("SKIPPED the icon check: the menu bar has no room to show Nab's icon")
     }
 }

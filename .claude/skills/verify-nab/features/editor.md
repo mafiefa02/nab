@@ -1,6 +1,6 @@
 # Mark up and copy
 
-Text, arrow, box and blur on the picture, in place. Only this part of Cuplik writes to the clipboard.
+Text, arrow, box and blur on the picture, in place. Only this part of Nab writes to the clipboard.
 
 ## Sub-features
 - `marks`: each tool, all colours, on light and dark content
@@ -23,5 +23,5 @@ Preconditions: none beyond the doctor.
 - Tool and colour are remembered between captures, so choose the tool before you click.
 - `private` is tested more widely by the unit tests (`make test`): see-through content, overlapping blurs, 1x.
 - The toolbar's shadow falls on the last points of the picture on screen. Leave those out when you compare the screen with a copy.
-- `failed` works by pausing our own Cuplik in the middle of its write and clearing the clipboard.
+- `failed` works by pausing our own Nab in the middle of its write and clearing the clipboard.
 - The toolbar positions are judged by looking at the pictures. Their exact numbers are in the unit tests.

@@ -1,7 +1,7 @@
 import AppKit
 import Carbon.HIToolbox
 
-/// Marks up one picture in place. The only part of Cuplik that leads to the clipboard.
+/// Marks up one picture in place. The only part of Nab that leads to the clipboard.
 final class Editor: NSObject, StageInput, NSTextViewDelegate {
     private struct Typing {
         let field: TextField

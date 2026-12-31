@@ -1,6 +1,6 @@
 import CoreGraphics
 import Testing
-@testable import Cuplik
+@testable import Nab
 
 struct DisplayTests {
     let lower = CGRect(x: 0, y: 0, width: 1440, height: 900)

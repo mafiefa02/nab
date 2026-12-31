@@ -1,7 +1,7 @@
 import CoreGraphics
 import Darwin
 
-/// macOS ignores cursor changes from an app that is not active, and Cuplik never
+/// macOS ignores cursor changes from an app that is not active, and Nab never
 /// is while selecting. AppKit has no public way around that, so this asks the
 /// window server directly. If the call ever goes away, only the crosshair is lost.
 enum BackgroundCursor {

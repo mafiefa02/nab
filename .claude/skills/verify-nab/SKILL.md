@@ -1,33 +1,33 @@
 ---
-name: verify-cuplik
-description: Drives the real Cuplik app (macOS menu bar screenshot tool) with real keys and mouse, and checks the clipboard pixel by pixel. Use after changing anything in Sources/Cuplik, or when asked to verify, test or screenshot Cuplik.
+name: verify-nab
+description: Drives the real Nab app (macOS menu bar screenshot tool) with real keys and mouse, and checks the clipboard pixel by pixel. Use after changing anything in Sources/Nab, or when asked to verify, test or screenshot Nab.
 ---
 
-# Verify Cuplik
+# Verify Nab
 
 One command builds the app, drives it and cleans up. Paths are relative to the repo root.
 
 ```
-.claude/skills/verify-cuplik/verify run                  # all five scenarios, about 80 seconds
-.claude/skills/verify-cuplik/verify run editor keyboard  # some of them
-.claude/skills/verify-cuplik/verify --out DIR run        # screenshots go to DIR
+.claude/skills/verify-nab/verify run                  # all five scenarios, about 80 seconds
+.claude/skills/verify-nab/verify run editor keyboard  # some of them
+.claude/skills/verify-nab/verify --out DIR run        # screenshots go to DIR
 ```
 
 **It takes over the screen, mouse and keyboard while it runs.** Tell the user before you start. It waits until the Mac has been idle for two seconds, and gives up after two minutes.
 
 ## Launch
 
-`run` builds with `make app`, copies the bundle to `~/Library/Caches/cuplik-verify`, gives the copy the bundle id `com.mafiefa.cuplik.verify`, and starts its inner binary. The code is the shipped code. The other id keeps tests away from the user's settings. Started this way, the app inherits the terminal's Screen Recording permission.
+`run` builds with `make app`, copies the bundle to `~/Library/Caches/nab-verify`, gives the copy the bundle id `com.mafiefa.nab.verify`, and starts its inner binary. The code is the shipped code. The other id keeps tests away from the user's settings. Started this way, the app inherits the terminal's Screen Recording permission.
 
 Exit codes: 0 all passed, 1 a check failed, 2 refused to run, 130 interrupted.
 
 ## Doctor
 
 ```
-.claude/skills/verify-cuplik/verify doctor
+.claude/skills/verify-nab/verify doctor
 ```
 
-Never touches the clipboard or the screen. It refuses when another Cuplik or Vorssaint is running, ⇧⌘X is taken, a permission is missing, or there is not exactly one display of at least 1280x800 pt. Do not work around a refusal. Never quit the user's apps for them. Ask.
+Never touches the clipboard or the screen. It refuses when another Nab or Vorssaint is running, ⇧⌘X is taken, a permission is missing, or there is not exactly one display of at least 1280x800 pt. Do not work around a refusal. Never quit the user's apps for them. Ask.
 
 ## Drive
 
@@ -47,12 +47,12 @@ A line saying a picture was "not saved" counts as a failure. The line names the 
 
 ## Cleanup
 
-The run saves the whole clipboard to a file before it touches it. It puts it back after success, failure, Ctrl-C, TERM, HUP or a crash, then checks that it matches. It stops only the Cuplik it started.
+The run saves the whole clipboard to a file before it touches it. It puts it back after success, failure, Ctrl-C, TERM, HUP or a crash, then checks that it matches. It stops only the Nab it started.
 
 ```
-.claude/skills/verify-cuplik/verify prove-restore  # ends runs in six ways and compares the clipboard
-.claude/skills/verify-cuplik/verify recover        # if everything was killed at once and the backup is still there
-.claude/skills/verify-cuplik/verify clean          # deletes the cache folder, keeps the screenshots
+.claude/skills/verify-nab/verify prove-restore  # ends runs in six ways and compares the clipboard
+.claude/skills/verify-nab/verify recover        # if everything was killed at once and the backup is still there
+.claude/skills/verify-nab/verify clean          # deletes the cache folder, keeps the screenshots
 ```
 
 Run `prove-restore` after changing `verify`, `Clipboard.swift` or `finish` in `main.swift`.

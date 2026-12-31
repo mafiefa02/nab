@@ -7,8 +7,8 @@ struct Abort: Error, CustomStringConvertible {
     init(_ description: String) { self.description = description }
 }
 
-let state = URL(fileURLWithPath: ProcessInfo.processInfo.environment["CUPLIK_VERIFY_STATE"]!)
-let output = URL(fileURLWithPath: ProcessInfo.processInfo.environment["CUPLIK_VERIFY_OUT"]!)
+let state = URL(fileURLWithPath: ProcessInfo.processInfo.environment["NAB_VERIFY_STATE"]!)
+let output = URL(fileURLWithPath: ProcessInfo.processInfo.environment["NAB_VERIFY_OUT"]!)
 let backupFile = state.appendingPathComponent("clipboard.plist")
 let screen = NSScreen.screens[0]
 let W = screen.frame.width, H = screen.frame.height, S = screen.backingScaleFactor
@@ -55,14 +55,14 @@ final class Pattern: NSView {
     }
 }
 
-/// Counts keys that reached the app in front although Cuplik should have taken them.
+/// Counts keys that reached the app in front although Nab should have taken them.
 var leakedKeys = 0
 final class Backdrop: NSWindow {
     override var canBecomeKey: Bool { true }
     override func keyDown(with event: NSEvent) { leakedKeys += 1 }
 }
 
-/// Keeps the floor from filling the display, because Cuplik treats a window that does as a full-screen app.
+/// Keeps the floor from filling the display, because Nab treats a window that does as a full-screen app.
 let floorInset: CGFloat = 1
 
 func backdrop(level: NSWindow.Level, frame: CGRect) -> Backdrop {
@@ -203,7 +203,7 @@ func strangers() throws -> [Stranger] {
     throw Abort("our backdrop is not on screen")
 }
 
-/// Strangers at the moment Cuplik froze the screen. They stay in its still until it closes.
+/// Strangers at the moment Nab froze the screen. They stay in its still until it closes.
 private var strangersInStill: [Stranger] = []
 
 /// Who is in the region besides us, or nil when it is safe to save.
@@ -338,7 +338,7 @@ func releaseInput() {
     }
 }
 
-// MARK: Cuplik
+// MARK: Nab
 
 let shortcut: CGEventFlags = [.maskCommand, .maskShift]
 var app: Process?
@@ -352,7 +352,7 @@ func overlays() -> Int {
 
 func launchApp() throws {
     let process = Process()
-    process.executableURL = state.appendingPathComponent("Cuplik.app/Contents/MacOS/Cuplik")
+    process.executableURL = state.appendingPathComponent("Nab.app/Contents/MacOS/Nab")
     try process.run()
     app = process
     try "\(process.processIdentifier)".write(to: state.appendingPathComponent("app.pid"), atomically: true, encoding: .utf8)

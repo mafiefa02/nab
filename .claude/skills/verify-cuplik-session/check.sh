@@ -1,0 +1,53 @@
+#!/bin/bash
+# Checks the session model, then proves that each guard matters by removing it.
+set -euo pipefail
+cd "$(dirname "$0")"
+repo=$(git rev-parse --show-toplevel)
+version=1.7.4
+jar=.tools/tla2tools-$version.jar
+sum=$(cat tla2tools.sha256)
+work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
+
+if [ ! -f "$jar" ]; then
+  mkdir -p .tools
+  curl -fsSL -o "$jar.part" "https://github.com/tlaplus/tlaplus/releases/download/v$version/tla2tools.jar"
+  mv "$jar.part" "$jar"
+fi
+echo "$sum  $jar" | shasum -a 256 -c - >/dev/null || { echo "tla2tools.jar does not match its checksum"; exit 1; }
+
+status=0
+synced=$(cat synced-commit)
+if ! git -C "$repo" diff --quiet "$synced" -- Sources/Cuplik/CaptureController.swift Sources/Cuplik/Stage.swift Sources/Cuplik/Editor.swift; then
+  echo "OUT OF DATE  covered code changed since $synced. Compare it with the model before trusting a pass."
+  status=2
+fi
+
+run() { # name, expected ("pass" or the property that must break), four switches
+  cat > "$work/$1.cfg" <<CFG
+SPECIFICATION Spec
+CONSTANTS
+  MaxTasks = 5
+  MaxMarks = 2
+  ChecksCancelled = $3
+  EndCancelsTask = $4
+  HotKeyKeepsEdit = $5
+  ReselectNeedsNoMarks = $6
+INVARIANTS NoStrayOverlay OnlyCurrentTaskIsLive CopyOnly
+PROPERTIES WorkIsKept NeverStuck
+CHECK_DEADLOCK FALSE
+CFG
+  local out="$work/$1.out" code=0
+  java -XX:+UseParallelGC -Xmx1g -cp "$jar" tlc2.TLC -workers auto -metadir "$work/$1" \
+    -config "$work/$1.cfg" CaptureSession.tla > "$out" 2>&1 || code=$?
+  if [ "$2" = pass ]; then
+    if [ $code = 0 ]; then echo "PASS   $1  ($(grep -E 'distinct states found' "$out" | tail -1))"
+    else echo "FAIL   $1"; grep -v '^$' "$out" | tail -80; status=1; fi
+  elif grep -q "$2" "$out" && [ $code != 0 ]; then echo "CAUGHT $1  breaks: $2"
+  else echo "MISSED $1  expected: $2"; tail -20 "$out"; status=1; fi
+}
+run current-code          pass                                   TRUE  TRUE  TRUE  TRUE
+run no-cancelled-check    "is violated"                          FALSE TRUE  TRUE  TRUE
+run end-does-not-cancel   "is violated"                          TRUE  FALSE TRUE  TRUE
+run hotkey-drops-edit     "WorkIsKept"                           TRUE  TRUE  FALSE TRUE
+run drag-drops-edit       "WorkIsKept"                           TRUE  TRUE  TRUE  FALSE
+exit $status

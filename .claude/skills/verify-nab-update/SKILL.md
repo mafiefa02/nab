@@ -24,7 +24,7 @@ It builds the app with `make app`, makes an old and a new copy with the bundle i
 | `capture` | A quit during a capture is refused. After the capture, it works. |
 | `refuse` | A version signed with another key is never offered or installed. |
 | `nightly` | Only someone who chose Nightly gets a nightly version. |
-| `away` | Nab updates itself after five minutes without input. It is not part of the default run. |
+| `away` | Nab updates itself after five minutes without input. It is not part of the default run. It says SKIPPED when the Mac was in use the whole time. |
 
 The exit code is 0 when everything passed, 1 when a check failed, and 2 when it could not run. `settings-ready.png` in `.build/verify-update` shows the settings with an update waiting.
 

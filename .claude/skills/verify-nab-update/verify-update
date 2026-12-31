@@ -131,8 +131,17 @@ away() {
   feed "$out/key"; launch
   wait_for 20 offers "Restart to Update"
   echo "      waiting for five minutes without input, for up to 20 minutes"
-  wait_for 1200 relaunched; say $? "Nab updates itself while the user is away"
-  is_version 2; say $? "and it is the new version"
+  local now longest=0 end=$((SECONDS + 1200))
+  until relaunched || [ $SECONDS -ge $end ]; do
+    now="$("$nab" idle)"; [ "$now" -le "$longest" ] || longest=$now
+    sleep 1
+  done
+  # Nab looks once a minute, so it can need six minutes.
+  if is_version 1 && [ "$longest" -lt 360 ]; then
+    echo "SKIPPED  away: the Mac was in use. The longest pause was $longest seconds."; failed=1; return
+  fi
+  is_version 2; say $? "Nab updates itself while the user is away"
+  running > /dev/null; say $? "and it runs again"
 }
 
 scenarios=("$@"); [ $# -gt 0 ] || scenarios=(restart quit capture refuse nightly)

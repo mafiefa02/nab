@@ -51,6 +51,7 @@ case "covered": // whether a window of ours covers the main display, as the froz
 case "window":
     guard let id = windows(pid).first(where: { $0[kCGWindowLayer as String] as? Int == 0 })?[kCGWindowNumber as String] else { exit(1) }
     print(id)
+case "idle": print(Int(CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: CGEventType(rawValue: ~0)!)))
 case "newkey":
     let key = Curve25519.Signing.PrivateKey()
     try key.rawRepresentation.base64EncodedString().write(toFile: arguments[2], atomically: true, encoding: .utf8)

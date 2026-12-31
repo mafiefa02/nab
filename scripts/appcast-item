@@ -5,6 +5,7 @@ Takes the release from CHANNEL, VERSION, BUILD and TAG, as release-plan prints t
 """
 import os
 import plistlib
+import re
 import sys
 import xml.dom.minidom
 import zipfile
@@ -24,7 +25,8 @@ if built != (version, build):
 with open(signature_file) as file:
     signature = file.read().strip()
 with open(notes_file, encoding="utf-8") as file:
-    notes = file.read().strip().replace("]]>", "]]]]><![CDATA[>")
+    notes = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f]", "", file.read()).strip()  # not allowed in XML
+notes = notes.replace("]]>", "]]]]><![CDATA[>")
 
 channel_line = "\n  <sparkle:channel>nightly</sparkle:channel>" if channel == "nightly" else ""
 item = f"""<item xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">

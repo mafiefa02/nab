@@ -59,15 +59,18 @@ Nab uses the system font, SF Pro. Nothing ships inside the app.
 
 Nab talks like a calm colleague: short, exact, and out of your way.
 
+Write and review every text in the app with the [better-microcopy](../.claude/skills/better-microcopy/SKILL.md) skill. Where the two disagree, this page wins.
+
 - Say what happened or what to do. Use one or two short sentences.
 - Name keys, buttons and settings exactly as they appear on screen.
 - When something fails, say what is safe and what to do next.
 - Leave out "please", "sorry", "oops", jokes and exclamation marks.
 - Say "Nab", not "we".
+- Say "screenshot", not "picture".
 - Use sentence case. Menu items and buttons follow macOS and use title case.
 
 | Moment | Title | Text |
 | --- | --- | --- |
-| Setup, permission | Turn on Nab in the list | macOS asks this for every app that takes screenshots. |
-| Empty history | No screenshots yet | Press ⇧⌘X. What you copy shows up here. |
-| Failed copy | Could not copy the picture | Your marks are still there, so you can try again. |
+| Setup, permission | Turn on Nab in the list | If macOS offers to quit Nab, you can continue here either way. |
+| Empty history | No screenshots | Press ⇧⌘X to take one. It shows up here once you copy it. |
+| Failed copy | Could not copy the screenshot | Your marks are still there. Try again. |

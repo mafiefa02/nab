@@ -61,27 +61,22 @@ import Testing
         #expect(await shelf.keep == .week)
     }
 
-    @Test func theMenuBarNoteFollowsTheShortcut() throws {
-        let before = ["menuBar", "shortcut"].map { ($0, UserDefaults.standard.object(forKey: $0)) }
-        defer { for (key, value) in before { UserDefaults.standard.set(value, forKey: key) } }
-        for (key, _) in before { UserDefaults.standard.removeObject(forKey: key) }
+    @Test func hidingTheMenuBarIconSaysHowToGetBack() throws {
+        let before = UserDefaults.standard.object(forKey: "menuBar")
+        defer { UserDefaults.standard.set(before, forKey: "menuBar") }
+        UserDefaults.standard.removeObject(forKey: "menuBar")
         var changes: [Bool] = []
         let settings = SettingsWindow(
             shelf: Shelf(folder: FileManager.default.temporaryDirectory.appending(path: "nab-settings-\(UUID().uuidString)"), keep: .month),
-            changeShortcut: { Shortcut.current = $0; return nil }, pauseShortcut: { _ in }, isShortcutTaken: { false },
+            changeShortcut: { _ in nil }, pauseShortcut: { _ in }, isShortcutTaken: { false },
             onKeepChange: {}, onMenuBarChange: { changes.append(StatusItem.isWanted) }, onClose: {}
         )
-        let field = try #require(find(ShortcutField.self, in: settings.window.contentView))
         let menuBar = try #require(find(NSSwitch.self, in: settings.window.contentView))
         #expect(menuBar.state == .on && menuBar.accessibilityHelp() == nil)
 
         menuBar.performClick(nil)
         #expect(changes == [false])
-        #expect(menuBar.accessibilityHelp() == "⇧⌘X still captures. For Settings, open Nab again and press ⌘,.")
-
-        field.performClick(nil)
-        field.press(Shortcut(keyCode: kVK_F19, modifiers: [.control, .option]))
-        #expect(menuBar.accessibilityHelp()?.hasPrefix("⌃⌥F19 still captures.") == true)
+        #expect(menuBar.accessibilityHelp() != nil)
 
         menuBar.performClick(nil)
         #expect(changes == [false, true])

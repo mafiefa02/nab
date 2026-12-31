@@ -58,7 +58,7 @@ final class StatusItem: NSObject, NSMenuDelegate {
         let shortcut = Shortcut.current
         captureItem.keyEquivalent = shortcut.menuKey
         captureItem.keyEquivalentModifierMask = shortcut.modifiers
-        shortcutNote.title = "\(shortcut.label) is used by another app"
+        shortcutNote.title = "Another app uses \(shortcut.label)"
         shortcutNote.isHidden = claimShortcut()
     }
 

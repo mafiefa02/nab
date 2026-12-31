@@ -67,23 +67,23 @@ enum OnboardingStyle {
 
     // MARK: Text
 
-    static let windowTitle = "Get Started with Nab"
+    static let windowTitle = "Getting Started"
     static let allow = "Allow Screen Recording"
     static let openSettings = "Open System Settings"
     static let chooseKeys = "Choose Different Keys"
     static let proceed = "Continue"
     static let done = "Done"
     static let launchAtLogin = "Launch at login"
-    static let pictureLabel = "The picture you copied"
+    static let pictureLabel = "The screenshot you copied"
     static let freeze = "First freeze the screen"
     static let click = "Click"
     static let pick = "Then pick this card"
-    static let copy = "Then copy the picture"
+    static let copy = "Then copy the screenshot"
     static let note = "Optional marks: 1 text, 2 arrow, 3 box, 4 blur.\nNo mouse? Tab picks the next window."
 
     static func title(_ step: Onboarding.Step, _ shortcut: Shortcut) -> String {
         switch step {
-        case .welcome: "Take a picture of anything on your screen"
+        case .welcome: "Take a screenshot of anything on your screen"
         case .waiting: "Turn on Nab in the list"
         case .confirm: "macOS may ask once more"
         case .card: "Capture this card"
@@ -95,15 +95,15 @@ enum OnboardingStyle {
 
     static func body(_ step: Onboarding.Step, _ shortcut: Shortcut, isInMenuBar: Bool, listsKeys: Bool) -> String? {
         switch step {
-        case .welcome: "macOS calls this screen recording, and asks for every screenshot app. Your pictures stay on this Mac."
-        case .waiting: "It’s under Screen & System Audio Recording. If Nab isn’t there, click + to add it. If macOS offers to quit Nab, either answer is fine."
-        case .confirm: "If macOS says Nab wants to bypass its window picker, choose Allow. Nab has its own."
+        case .welcome: "macOS calls this screen recording, and asks you to allow it for every screenshot app. Nab saves your screenshots only on this Mac."
+        case .waiting: "It’s under Screen & System Audio Recording. If Nab isn’t there, click + to add it. If macOS offers to quit Nab, you can continue here either way."
+        case .confirm: "If macOS says Nab wants to bypass its window picker, choose Allow. Nab has its own picker."
         case .card: nil
         case .taken: "Another app uses it. Turn it off there, or choose different keys for Nab."
         case .clash: "It also uses \(shortcut.label). Turn it off there, or choose different keys for Nab."
         case .copied:
             (listsKeys ? "Paste it with ⌘V, or keep it as a list of Nab’s keys." : "Paste it with ⌘V.")
-                + (isInMenuBar ? " Nab stays in the menu bar." : "")
+                + (isInMenuBar ? " Your screenshots and settings are in Nab’s menu bar icon." : " To see your screenshots, open Nab again.")
         }
     }
 }

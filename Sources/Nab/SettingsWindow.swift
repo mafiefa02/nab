@@ -43,7 +43,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
         shortcut.onNote = { [weak self] note in
             self?.shortcutRow.show(note?.text, isWarning: note?.isWarning == true)
-            self?.showMenuBar() // it names the shortcut
+            self?.fitHeight()
         }
         for choice in [Keep.day, .week, .month, .nothing] {
             if choice == .nothing { keep.menu?.addItem(.separator()) }
@@ -55,7 +55,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         keep.action = #selector(chooseKeep)
         keep.setAccessibilityLabel("Keep screenshots for")
         showKeep()
-        keepRow.show("Up to 500 MB. The oldest go first.")
         for (control, action, name) in [
             (menuBar, #selector(toggleMenuBar), "Show in menu bar"), (login, #selector(toggleLogin), "Launch at login"),
         ] {
@@ -112,6 +111,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     private func refresh() {
         shortcut.refresh()
+        showMenuBar()
         showLogin()
     }
 
@@ -135,6 +135,12 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     private func showKeep() {
         keep.selectItem(at: keep.indexOfItem(withRepresentedObject: Keep.chosen))
+        showKeepNote()
+    }
+
+    private func showKeepNote() {
+        keepRow.show(Keep.chosen == .nothing ? nil : "Up to 500 MB. The oldest are deleted first.")
+        fitHeight()
     }
 
     /// One at a time, so a quick second choice cannot reach the shelf before the first.
@@ -155,6 +161,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             guard await confirm(choice, losing: count) else { return showKeep() }
         }
         Keep.chosen = choice
+        showKeepNote()
         await shelf.change(to: choice)
         onKeepChange()
     }
@@ -191,7 +198,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private func showMenuBar() {
         let isWanted = StatusItem.isWanted
         menuBar.state = isWanted ? .on : .off
-        menuBarRow.show(isWanted ? nil : "\(Shortcut.current.label) still captures. For Settings, open Nab again and press ⌘,.")
+        menuBarRow.show(isWanted ? nil : "Nab keeps running. To get back to Settings, open Nab again and press ⌘,.")
         fitHeight()
     }
 
@@ -206,7 +213,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private func showLogin() {
         let state = LoginItem.state
         login.state = state == .on ? .on : .off
-        loginRow.show(state == .needsApproval ? "Allow Nab in System Settings, under Login Items." : nil)
+        loginRow.show(state == .needsApproval ? "Allow Nab in System Settings, under Login Items & Extensions." : nil)
         fitHeight()
     }
 

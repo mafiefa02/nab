@@ -653,7 +653,7 @@ func menu() async throws {
     let item = try menuBarItem()
     func closeMenu() throws { try key(kVK_Escape); pump(0.3); leakedKeys = 0 }
 
-    let clash = "⇧⌘X is used by another app"
+    let clash = "Another app uses ⇧⌘X"
     check(openMenu(item) == ["Capture", clash, "Screenshots…", "Settings…", "Getting Started…", "Quit Nab"], "the menu says the shortcut is taken")
     try closeMenu()
     if let reference = taken { UnregisterEventHotKey(reference) }

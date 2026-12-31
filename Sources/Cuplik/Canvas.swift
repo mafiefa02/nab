@@ -35,6 +35,7 @@ final class Canvas: NSView {
 final class TextField: NSTextView {
     var onReturn: () -> Void = {}
     var onEscape: () -> Void = {}
+    private var wasComposing = false
 
     convenience init(_ string: String, _ colour: Colour) {
         self.init(frame: .zero)
@@ -70,14 +71,26 @@ final class TextField: NSTextView {
         ]
     }
 
-    // An input method takes Return and Escape for itself while composing, so
-    // these are only reached for keys it did not want.
+    // AppKit does not report half-typed characters as a change, but they must be drawn too.
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        super.setMarkedText(string, selectedRange: selectedRange, replacementRange: replacementRange)
+        delegate?.textDidChange?(Notification(name: NSText.didChangeNotification, object: self))
+    }
+
+    // Return and Escape first settle a half-typed character. Input methods keep
+    // those keys to themselves, but an accent key passes them on as well.
+    override func keyDown(with event: NSEvent) {
+        wasComposing = hasMarkedText()
+        super.keyDown(with: event)
+        wasComposing = false
+    }
+
     override func doCommand(by selector: Selector) {
         switch selector {
         case #selector(insertNewline(_:)) where NSApp.currentEvent?.modifierFlags.contains(.shift) != true:
-            onReturn()
+            if !wasComposing { onReturn() }
         case #selector(cancelOperation(_:)), #selector(complete(_:)):
-            onEscape()
+            if !wasComposing { onEscape() }
         case #selector(insertTab(_:)), #selector(insertBacktab(_:)):
             break
         default:

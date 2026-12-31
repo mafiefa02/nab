@@ -7,7 +7,7 @@
 | Nightly | Every night at about 01:17 WIB, if `main` has new commits | `1.0.1-nightly.20270102.63` | People who chose **Nightly** in Settings |
 | Stable | When you start it | `1.0.1` | Everyone |
 
-A stable release is always built from the commit of the latest nightly. Code that no nightly shipped cannot reach everyone.
+A stable release is always built from the commit of the latest nightly. Code that no nightly shipped cannot reach everyone. People on Nightly get the stable release too, because its build number is just above that of its nightly.
 
 ## Ship a stable release
 
@@ -25,20 +25,22 @@ Installed copies look for a new version once a day. To publish a nightly now, ru
 
 ## Take back a bad release
 
-1. Delete the release and its tag:
+1. Delete the release, and keep its tag. The tag says that this version and its build number are used up.
 
 	```
-	gh release delete v1.0.1 --cleanup-tag
+	gh release delete v1.0.1
 	```
+
+	If it is a stable release, delete the nightly from the same commit too. Otherwise the next stable release can be built from it.
 2. Open the newest run of the Release workflow that published something, and re-run its **feed** job. The feed is built from the releases that exist, so it offers the one before.
-3. Merge a fix or a revert before the next night. Without a new commit, the next nightly ships the same code again. A copy that already updated does not go back to an older version.
+3. Merge a fix or a revert. The next nightly ships it. A copy that already updated does not go back to an older version.
 
 ## What must stay as it is
 
 - **The `update-feed` release.** Every installed copy reads `appcast.xml` from it. If you delete it, no copy finds updates until the **feed** job runs again.
 - **Immutable releases stay off** in the repository settings. With them on, GitHub refuses to replace `appcast.xml`.
 - **The signing key.** Installed copies accept only versions signed with it. If it is lost, they can never update again, and everyone has to install Nab by hand. It is in the login keychain of the Mac that made it, under the account `nab`, and in the repository secret `SPARKLE_PRIVATE_KEY`. GitHub never shows a secret again, so keep a third copy in a password manager.
-- **The history of `main`.** Sparkle compares build numbers, and the build number is the number of commits. A force push that removes commits makes the next version look older. The workflow stops when that happens.
+- **The history of `main`.** Sparkle compares build numbers, and the build number comes from the number of commits. A force push that removes commits makes the next version look older. The workflow stops when that happens.
 - **The bundle id `com.mafiefa.nab`.** macOS ties the Screen Recording permission to it.
 
 ## When something fails

@@ -47,7 +47,9 @@ struct ShelfTests {
     }
 
     private func shelf(_ keep: Keep = .week, byteLimit: Int = 500_000_000, now: Date? = nil, free: Int? = nil) async -> Shelf {
-        await Shelf(folder: place.folder, keep: keep, byteLimit: byteLimit, now: now ?? start) { _ in free }
+        let shelf = Shelf(folder: place.folder, keep: keep, byteLimit: byteLimit) { _ in free ?? .max }
+        _ = await shelf.shots(now: now ?? start) // as at launch
+        return shelf
     }
 
     private func context(_ width: Int, _ height: Int) throws -> CGContext {
@@ -141,6 +143,8 @@ struct ShelfTests {
         let shelf = await shelf(.month), now = start.addingTimeInterval(3 * day)
         _ = try await saved(shelf.save(picture(), now: start))
         let recent = try await saved(shelf.save(picture(), now: now))
+        #expect(await shelf.count(losing: .day, now: now) == 1)
+        #expect(await shelf.count(losing: .nothing, now: now) == 2)
         await shelf.change(to: .day, now: now)
         #expect(place.pictures == [shelf.file(of: recent).lastPathComponent])
         await shelf.change(to: .nothing, now: now)
@@ -174,6 +178,7 @@ struct ShelfTests {
         let full = await shelf(.day, now: now, free: 1_000_000_000 + data.count - 1)
         guard case .diskFull = await full.save(data, now: start.addingTimeInterval(2 * day)) else { Issue.record("Not full"); return }
         #expect(place.pictures == [full.file(of: old).lastPathComponent])
+        #expect(await shelf(.day, now: now, free: 999_999_999).trouble() == .diskFull)
         let enough = await shelf(.day, now: now, free: 1_000_000_000 + data.count)
         _ = try await saved(enough.save(data, now: now))
     }
@@ -188,6 +193,10 @@ struct ShelfTests {
         guard case .failed = try await shelf.save(picture(), now: start) else { Issue.record("Not failed"); return }
         #expect(await shelf.shots(now: start).isEmpty)
         #expect(try Data(contentsOf: place.folder) == Data("in the way".utf8))
+        guard case .failed = await shelf.trouble() else { Issue.record("No trouble"); return }
+        try FileManager.default.removeItem(at: place.folder)
+        _ = try await saved(shelf.save(picture(), now: start))
+        #expect(await shelf.trouble() == nil)
     }
 
     @Test func bytesThatAreNotAPNGAreReported() async throws {
@@ -296,11 +305,11 @@ struct ShelfTests {
         #expect(try excluded(place.folder) == true)
     }
 
-    @Test func theDefaultFolderBelongsToOneBundle() throws {
-        let real = try #require(Shelf.defaultFolder(bundleIdentifier: "com.mafiefa.nab"))
+    @Test func theDefaultFolderBelongsToOneBundle() {
+        let real = Shelf.defaultFolder(bundleIdentifier: "com.mafiefa.nab")
         #expect(real.path.hasSuffix("/Library/Application Support/com.mafiefa.nab/Screenshots"))
         #expect(Shelf.defaultFolder(bundleIdentifier: "com.mafiefa.nab.verify") != real)
-        #expect(Shelf.defaultFolder(bundleIdentifier: nil) == nil)
+        #expect(Shelf.defaultFolder(bundleIdentifier: nil) != real)
     }
 
     @MainActor @Test func aSavedBlurTellsNothingOfWhatItHides() async throws {

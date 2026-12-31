@@ -47,6 +47,12 @@ nonisolated struct Shot: Hashable, Identifiable, Sendable {
 nonisolated enum Keep: String, CaseIterable, Sendable {
     case nothing, day, week, month
 
+    /// What the user chose in Settings.
+    static var chosen: Keep {
+        get { UserDefaults.standard.string(forKey: "keep").flatMap(Keep.init) ?? .month }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "keep") }
+    }
+
     func allows(_ shot: Shot, at now: Date) -> Bool {
         let days: Double = switch self {
         case .nothing: -.infinity
@@ -67,6 +73,12 @@ actor Shelf {
         case failed(any Error)
     }
 
+    /// Why new pictures are not being saved.
+    nonisolated enum Trouble: Equatable, Sendable {
+        case diskFull
+        case failed(String)
+    }
+
     nonisolated struct NotAPicture: LocalizedError {
         let errorDescription: String? = "The picture could not be read."
     }
@@ -77,24 +89,23 @@ actor Shelf {
     private(set) var keep: Keep
     private let byteLimit: Int
     private let freeSpace: @Sendable (URL) -> Int?
+    private var lastFailure: String?
     private nonisolated var thumbnails: URL { folder.appending(path: "Thumbnails", directoryHint: .isDirectory) }
 
-    /// Also clears what is too old and what a crash left behind.
+    /// Touches nothing yet. The first use clears what is too old and what a crash left behind.
     init(
-        folder: URL, keep: Keep, byteLimit: Int = 500_000_000, now: Date = .now,
+        folder: URL, keep: Keep, byteLimit: Int = 500_000_000,
         freeSpace: @escaping @Sendable (URL) -> Int? = Shelf.freeSpace
-    ) async {
+    ) {
         self.folder = folder
         self.keep = keep
         self.byteLimit = byteLimit
         self.freeSpace = freeSpace
-        tidy(at: now)
     }
 
-    /// Nil without a bundle identifier, so a bare build never touches the real app's pictures.
-    nonisolated static func defaultFolder(bundleIdentifier: String? = Bundle.main.bundleIdentifier) -> URL? {
-        guard let bundleIdentifier, !bundleIdentifier.isEmpty else { return nil }
-        return .applicationSupportDirectory.appending(path: "\(bundleIdentifier)/Screenshots", directoryHint: .isDirectory)
+    /// Each bundle identifier has its own, so a test copy or a bare build never touches the real app's pictures.
+    nonisolated static func defaultFolder(bundleIdentifier: String? = Bundle.main.bundleIdentifier) -> URL {
+        .applicationSupportDirectory.appending(path: "\(bundleIdentifier ?? "nab-without-bundle")/Screenshots", directoryHint: .isDirectory)
     }
 
     nonisolated static func freeSpace(at url: URL) -> Int? {
@@ -108,12 +119,14 @@ actor Shelf {
         do {
             let shot = try Self.shot(of: png, taken: now)
             try prepareFolders()
-            if let free = freeSpace(folder), free - png.count < Self.spareSpace { return .diskFull }
+            guard hasRoom(for: png.count) else { return .diskFull }
             try write(png, to: file(of: shot))
             _ = makeThumbnail(of: shot, from: png)
             tidy(at: now, sparing: shot)
+            lastFailure = nil
             return .saved(shot)
         } catch {
+            lastFailure = error.localizedDescription
             return .failed(error)
         }
     }
@@ -121,6 +134,16 @@ actor Shelf {
     /// Newest first.
     func shots(now: Date = .now) -> [Shot] {
         tidy(at: now)
+    }
+
+    func trouble() -> Trouble? {
+        if keep == .nothing { return nil }
+        return hasRoom(for: 0) ? lastFailure.map(Trouble.failed) : .diskFull
+    }
+
+    /// How many pictures `change(to:)` would delete.
+    func count(losing keep: Keep, now: Date = .now) -> Int {
+        shots(now: now).count { !keep.allows($0, at: now) }
     }
 
     /// Tries every shot, then throws the first error. A shot that is already gone is not an error.
@@ -161,6 +184,12 @@ actor Shelf {
               let height = properties[kCGImagePropertyPixelHeight] as? Int, height > 0
         else { throw NotAPicture() }
         return Shot(taken: taken, width: width, height: height)
+    }
+
+    private func hasRoom(for bytes: Int) -> Bool {
+        // The folder may not exist before the first save.
+        guard let free = freeSpace(folder) ?? freeSpace(.homeDirectory) else { return true }
+        return free - bytes >= Self.spareSpace
     }
 
     private func thumbnailFile(of shot: Shot) -> URL {

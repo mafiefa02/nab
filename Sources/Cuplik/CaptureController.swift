@@ -5,7 +5,8 @@ final class CaptureController {
     private enum Session {
         case idle
         case freezing(Task<Void, Never>)
-        case selecting([SelectionOverlay])
+        case selecting(Stage, Picker)
+        case capturingWindow(Stage, Task<Void, Never>)
     }
 
     private var session = Session.idle {
@@ -38,22 +39,22 @@ final class CaptureController {
     func toggle() {
         guard NSApp.modalWindow == nil else { return }
         switch session {
-        case .idle: start()
+        case .idle: freeze()
         case .freezing: break
-        case .selecting: end()
+        case .selecting, .capturingWindow: end()
         }
     }
 
-    private func start() {
+    private func freeze() {
         guard CGPreflightScreenCaptureAccess() else {
             Alerts.permissionNeeded()
             return
         }
         session = .freezing(Task {
             do {
-                let displays = try await ScreenFreezer.freeze()
+                let screen = try await ScreenFreezer.freeze()
                 guard !Task.isCancelled else { return }
-                select(on: displays)
+                select(from: screen, on: Stage(screen) { self.end() })
             } catch {
                 guard !Task.isCancelled else { return }
                 end()
@@ -62,23 +63,33 @@ final class CaptureController {
         })
     }
 
-    private func select(on displays: [FrozenDisplay]) {
-        let overlays = displays.map { display in
-            SelectionOverlay(display: display) { [weak self] in self?.finish($0, on: display) }
+    private func select(from screen: FrozenScreen, on stage: Stage) {
+        let picker = Picker(screen, on: stage) { [weak self] target in
+            switch target {
+            case .area(let selection, let display):
+                self?.edit(Picture(cropping: display, to: selection), of: screen, on: stage)
+            case .window(let window, let display):
+                self?.capture(window, on: display, of: screen, on: stage)
+            }
         }
-        session = .selecting(overlays)
-        for overlay in overlays { overlay.orderFrontRegardless() }
-        let pointed = overlays.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) }
-        (pointed ?? overlays.first)?.makeKey()
-        NSCursor.crosshair.set()
+        stage.input = picker
+        session = .selecting(stage, picker)
     }
 
-    private func finish(_ selection: Selection?, on display: FrozenDisplay) {
+    private func capture(_ window: Window, on display: FrozenDisplay, of screen: FrozenScreen, on stage: Stage) {
+        stage.input = nil
+        session = .capturingWindow(stage, Task {
+            let picture = await ScreenFreezer.picture(of: window, on: display, in: screen)
+            guard !Task.isCancelled else { return }
+            edit(picture, of: screen, on: stage)
+        })
+    }
+
+    private func edit(_ picture: Picture?, of screen: FrozenScreen, on stage: Stage) {
         end()
-        guard let selection else { return }
         do {
-            guard let area = display.image.cropping(to: selection.pixels) else { throw Clipboard.WriteFailed() }
-            try Clipboard.write(area, scale: display.scale)
+            guard let picture else { throw Clipboard.WriteFailed() }
+            try Clipboard.write(picture.image, scale: picture.scale)
             onCopied()
         } catch {
             Alerts.captureFailed(error)
@@ -89,7 +100,10 @@ final class CaptureController {
         switch session {
         case .idle: break
         case .freezing(let task): task.cancel()
-        case .selecting(let overlays): for overlay in overlays { overlay.orderOut(nil) }
+        case .selecting(let stage, _): stage.close()
+        case .capturingWindow(let stage, let task):
+            task.cancel()
+            stage.close()
         }
         session = .idle
     }

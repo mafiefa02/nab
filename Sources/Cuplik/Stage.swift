@@ -1,0 +1,214 @@
+import AppKit
+import Carbon.HIToolbox
+
+/// Whoever is in charge of the frozen screen: the picker, then the editor.
+/// All points are global AppKit coordinates.
+protocol StageInput: AnyObject {
+    var cancelsOnRightClick: Bool { get }
+    func press(at point: CGPoint)
+    func move(to point: CGPoint)
+    func release(at point: CGPoint)
+    func keyDown(_ event: NSEvent)
+}
+
+/// The frozen screen: one overlay per display, sharing one stream of input.
+final class Stage {
+    let overlays: [Overlay]
+    weak var input: (any StageInput)?
+    private let onCancel: () -> Void
+
+    init(_ screen: FrozenScreen, onCancel: @escaping () -> Void) {
+        overlays = screen.displays.map(Overlay.init)
+        self.onCancel = onCancel
+        for overlay in overlays {
+            overlay.view.stage = self
+            overlay.orderFrontRegardless()
+        }
+        takeKeyboard()
+        NSCursor.crosshair.set()
+    }
+
+    func takeKeyboard() {
+        (overlays.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? overlays.first)?.makeKey()
+    }
+
+    func overlay(for display: FrozenDisplay) -> Overlay {
+        overlays.first { $0.frame == display.frame } ?? overlays[0]
+    }
+
+    /// Highlights a global rect, which may cross displays. Nil shows the plain still.
+    func highlight(_ target: CGRect?) {
+        for overlay in overlays { overlay.view.highlight(target) }
+    }
+
+    func close() {
+        input = nil
+        for overlay in overlays { overlay.orderOut(nil) }
+    }
+
+    fileprivate func mouseDown(at point: CGPoint) { input?.press(at: point) }
+    fileprivate func mouseMoved(to point: CGPoint) { input?.move(to: point) }
+    fileprivate func mouseUp(at point: CGPoint) { input?.release(at: point) }
+
+    fileprivate func rightMouseDown() {
+        if input?.cancelsOnRightClick ?? true { onCancel() }
+    }
+
+    fileprivate func keyDown(_ event: NSEvent) {
+        if Int(event.keyCode) == kVK_Escape {
+            onCancel()
+        } else {
+            input?.keyDown(event)
+        }
+    }
+}
+
+final class Overlay: NSPanel {
+    let view: OverlayView
+
+    init(display: FrozenDisplay) {
+        view = OverlayView(display: display)
+        super.init(
+            contentRect: display.frame, styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered, defer: false
+        )
+        level = .screenSaver
+        collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
+        animationBehavior = .none
+        hidesOnDeactivate = false
+        isReleasedWhenClosed = false
+        hasShadow = false
+        contentView = view
+        initialFirstResponder = view
+        setFrame(display.frame, display: false)
+    }
+
+    override var canBecomeKey: Bool { true }
+}
+
+final class OverlayView: NSView {
+    fileprivate weak var stage: Stage?
+
+    private let origin: CGPoint
+    private let dim = CAShapeLayer()
+    private let border = CALayer()
+    private let label: SizeLabel
+
+    fileprivate init(display: FrozenDisplay) {
+        origin = display.frame.origin
+        label = SizeLabel(scale: display.scale)
+        super.init(frame: CGRect(origin: .zero, size: display.frame.size))
+
+        let still = CALayer()
+        still.contents = display.image
+        still.frame = bounds
+        layer = still
+        wantsLayer = true
+
+        dim.frame = bounds
+        dim.fillRule = .evenOdd
+        dim.fillColor = NSColor.black.withAlphaComponent(0.35).cgColor
+        border.borderColor = .white
+        border.borderWidth = 1 / display.scale
+        for overlay in [dim, border, label.layer] {
+            overlay.isHidden = true
+            still.addSublayer(overlay)
+        }
+
+        addTrackingArea(NSTrackingArea(
+            rect: .zero, options: [.activeAlways, .inVisibleRect, .cursorUpdate, .mouseMoved], owner: self
+        ))
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError() }
+
+    func highlight(_ target: CGRect?) {
+        withoutAnimation {
+            label.layer.isHidden = true
+            dim.isHidden = target == nil
+            border.isHidden = target == nil
+            guard let target else { return }
+            let hole = target.offsetBy(dx: -origin.x, dy: -origin.y).intersection(bounds)
+            let path = CGMutablePath()
+            path.addRect(bounds)
+            path.addRect(hole)
+            dim.path = path
+            border.isHidden = hole.isEmpty
+            if !hole.isEmpty { border.frame = hole.insetBy(dx: -border.borderWidth, dy: -border.borderWidth) }
+        }
+    }
+
+    func showSize(of selection: Selection, near pointer: CGPoint) {
+        withoutAnimation {
+            label.layer.isHidden = false
+            label.show(
+                "\(Int(selection.pixels.width)) × \(Int(selection.pixels.height))",
+                near: (pointer - origin).clamped(to: bounds), in: bounds
+            )
+        }
+    }
+
+    private func withoutAnimation(_ change: () -> Void) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        change()
+        CATransaction.commit()
+    }
+
+    override var acceptsFirstResponder: Bool { true }
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func cursorUpdate(with event: NSEvent) { NSCursor.crosshair.set() }
+
+    override func mouseDown(with event: NSEvent) { stage?.mouseDown(at: globalPoint(of: event)) }
+    override func mouseDragged(with event: NSEvent) { stage?.mouseMoved(to: globalPoint(of: event)) }
+    override func mouseUp(with event: NSEvent) { stage?.mouseUp(at: globalPoint(of: event)) }
+    override func rightMouseDown(with event: NSEvent) { stage?.rightMouseDown() }
+    override func mouseMoved(with event: NSEvent) {
+        NSCursor.crosshair.set()
+        stage?.mouseMoved(to: globalPoint(of: event))
+    }
+
+    // Every key stays here, so nothing is typed into the app hidden behind the still.
+    override func keyDown(with event: NSEvent) { stage?.keyDown(event) }
+
+    private func globalPoint(of event: NSEvent) -> CGPoint {
+        event.locationInWindow + origin
+    }
+}
+
+private struct SizeLabel {
+    private static let gap: CGFloat = 12
+    private static let padding = CGSize(width: 6, height: 3)
+
+    let layer = CALayer()
+    private let text = CATextLayer()
+
+    init(scale: CGFloat) {
+        layer.backgroundColor = NSColor.black.withAlphaComponent(0.75).cgColor
+        layer.cornerRadius = 4
+        text.contentsScale = scale
+        layer.addSublayer(text)
+    }
+
+    func show(_ string: String, near pointer: CGPoint, in bounds: CGRect) {
+        let string = NSAttributedString(string: string, attributes: [
+            .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
+            .foregroundColor: NSColor.white,
+        ])
+        let textSize = string.size()
+        let size = CGSize(
+            width: ceil(textSize.width) + 2 * Self.padding.width,
+            height: ceil(textSize.height) + 2 * Self.padding.height
+        )
+
+        var origin = CGPoint(x: pointer.x + Self.gap, y: pointer.y - Self.gap - size.height)
+        if origin.x + size.width > bounds.maxX { origin.x = pointer.x - Self.gap - size.width }
+        if origin.y < bounds.minY { origin.y = pointer.y + Self.gap }
+
+        layer.frame = CGRect(origin: CGPoint(x: origin.x.rounded(), y: origin.y.rounded()), size: size)
+        text.string = string
+        text.frame = CGRect(origin: .zero, size: size).insetBy(dx: Self.padding.width, dy: Self.padding.height)
+    }
+}

@@ -28,6 +28,9 @@ enum Markup {
         context.setShouldSmoothFonts(false)
         context.interpolationQuality = .none
         context.draw(picture.image, in: bounds)
+        let hidden = marks.compactMap { mark in
+            if case .blur(let rect) = mark { pixels(under: rect, of: picture) } else { nil }
+        }
         for mark in marks {
             switch mark {
             case .text(let string, let topLeft, let colour):
@@ -37,7 +40,7 @@ enum Markup {
             case .box(let rect, let colour):
                 stroke(CGPath(rect: rect, transform: nil), colour, in: context)
             case .blur(let rect):
-                pixelate(rect.intersection(bounds), of: picture, in: context)
+                cover(pixels(under: rect, of: picture), hidden: hidden, of: picture, in: context)
             }
         }
     }
@@ -104,72 +107,97 @@ enum Markup {
 
     // MARK: Blur
 
-    /// Replaces the area with a few flat blocks. Block size grows with the area,
-    /// because small blocks over large lettering would still be readable.
-    private static func pixelate(_ rect: CGRect, of picture: Picture, in context: CGContext) {
-        let scale = picture.scale
-        let pixels = CGRect(
-            x: rect.minX * scale, y: CGFloat(picture.image.height) - rect.maxY * scale,
+    /// Every pixel the area touches, even partly, counted from the picture's top-left corner.
+    private static func pixels(under rect: CGRect, of picture: Picture) -> CGRect {
+        let (scale, image) = (picture.scale, picture.image)
+        let area = CGRect(
+            x: rect.minX * scale, y: CGFloat(image.height) - rect.maxY * scale,
             width: rect.width * scale, height: rect.height * scale
-        ).integral.intersection(CGRect(x: 0, y: 0, width: picture.image.width, height: picture.image.height))
-        guard !pixels.isEmpty, let source = picture.image.cropping(to: pixels),
-              let blocks = average(source, blockSide: blockSide(for: rect.size) * scale)
-        else { return }
+        )
+        return area.integral.intersection(CGRect(x: 0, y: 0, width: image.width, height: image.height))
+    }
+
+    /// Paints solid blocks over the area. Nothing about them comes from the pixels
+    /// they cover: averages of hidden text are enough to work out what it said.
+    private static func cover(_ area: CGRect, hidden: [CGRect], of picture: Picture, in context: CGContext) {
+        guard !area.isEmpty else { return }
+        let space = picture.image.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
+        let base = colour(around: area, avoiding: hidden, in: picture, space)
+        let side = blockSide(for: CGSize(width: area.width / picture.scale, height: area.height / picture.scale)) * picture.scale
+        let columns = max(1, Int((area.width / side).rounded())), rows = max(1, Int((area.height / side).rounded()))
+        // Seeded by the top-left corner, so the pattern holds still while the area is dragged out.
+        let seed = UInt64(area.minX) << 32 | UInt64(area.minY)
 
         context.saveGState()
-        // Keeps clear window corners clear while hiding everything that is not.
-        context.setBlendMode(.sourceAtop)
-        context.interpolationQuality = .none
+        defer { context.restoreGState() }
+        context.scaleBy(x: 1 / picture.scale, y: 1 / picture.scale)
         context.setShouldAntialias(false)
-        context.draw(blocks, in: CGRect(
-            x: pixels.minX / scale, y: (CGFloat(picture.image.height) - pixels.maxY) / scale,
-            width: pixels.width / scale, height: pixels.height / scale
-        ))
-        context.restoreGState()
-    }
-
-    static func blockSide(for size: CGSize) -> CGFloat {
-        min(max(min(size.width, size.height) / 4, 16), 64)
-    }
-
-    /// One opaque pixel per block, each the mean of the pixels it replaces.
-    private static func average(_ source: CGImage, blockSide: CGFloat) -> CGImage? {
-        let space = source.colorSpace ?? CGColorSpace(name: CGColorSpace.sRGB)!
-        let info = CGImageAlphaInfo.noneSkipLast.rawValue
-        let (width, height) = (source.width, source.height)
-        guard let full = CGContext(
-            data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-            space: space, bitmapInfo: info
-        ) else { return nil }
-        full.draw(source, in: CGRect(x: 0, y: 0, width: width, height: height))
-
-        let columns = max(1, Int((CGFloat(width) / blockSide).rounded()))
-        let rows = max(1, Int((CGFloat(height) / blockSide).rounded()))
-        guard let small = CGContext(
-            data: nil, width: columns, height: rows, bitsPerComponent: 8, bytesPerRow: columns * 4,
-            space: space, bitmapInfo: info
-        ), let input = full.data?.assumingMemoryBound(to: UInt8.self),
-           let output = small.data?.assumingMemoryBound(to: UInt8.self)
-        else { return nil }
-
         for row in 0..<rows {
             for column in 0..<columns {
-                var sum = (0, 0, 0)
-                let ys = row * height / rows..<(row + 1) * height / rows
-                let xs = column * width / columns..<(column + 1) * width / columns
-                for y in ys {
-                    for x in xs {
-                        let pixel = input + (y * width + x) * 4
-                        sum = (sum.0 + Int(pixel[0]), sum.1 + Int(pixel[1]), sum.2 + Int(pixel[2]))
-                    }
-                }
-                let count = max(1, ys.count * xs.count)
-                let block = output + (row * columns + column) * 4
-                (block[0], block[1], block[2], block[3]) =
-                    (UInt8(sum.0 / count), UInt8(sum.1 / count), UInt8(sum.2 / count), 255)
+                let shade = CGFloat(random(seed, row, column) % 7) / 3 - 1
+                let color = base.map { min(max($0 + shade * shadeRange, 0), 1) }
+                guard let fill = CGColor(colorSpace: space, components: color + [1]) else { continue }
+                let (left, right) = (column * Int(area.width) / columns, (column + 1) * Int(area.width) / columns)
+                let (top, bottom) = (row * Int(area.height) / rows, (row + 1) * Int(area.height) / rows)
+                context.setFillColor(fill)
+                context.fill(CGRect(
+                    x: Int(area.minX) + left, y: picture.image.height - Int(area.minY) - bottom,
+                    width: right - left, height: bottom - top
+                ))
             }
         }
-        return small.makeImage()
+    }
+
+    private static let shadeRange: CGFloat = 0.05
+
+    /// The mean of the visible pixels just outside the area, or grey when there are none.
+    /// Pixels under any other blur do not count, or two blurs would reveal each other.
+    private static func colour(
+        around area: CGRect, avoiding hidden: [CGRect], in picture: Picture, _ space: CGColorSpace
+    ) -> [CGFloat] {
+        let width = 2 * picture.scale
+        let frame = CGRect(x: 0, y: 0, width: picture.image.width, height: picture.image.height)
+        let strips = [
+            CGRect(x: area.minX - width, y: area.minY - width, width: area.width + 2 * width, height: width),
+            CGRect(x: area.minX - width, y: area.maxY, width: area.width + 2 * width, height: width),
+            CGRect(x: area.minX - width, y: area.minY, width: width, height: area.height),
+            CGRect(x: area.maxX, y: area.minY, width: width, height: area.height),
+        ]
+        var sum = (red: 0, green: 0, blue: 0, alpha: 0)
+        for strip in strips.map({ $0.intersection(frame) }) where !strip.isEmpty {
+            guard let source = picture.image.cropping(to: strip), let context = CGContext(
+                data: nil, width: source.width, height: source.height, bitsPerComponent: 8,
+                bytesPerRow: source.width * 4, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+            ), let bytes = context.data?.assumingMemoryBound(to: UInt8.self) else { continue }
+            context.draw(source, in: CGRect(x: 0, y: 0, width: source.width, height: source.height))
+            let near = hidden.filter { $0.intersects(strip) }
+            for y in 0..<source.height {
+                for x in 0..<source.width {
+                    let point = CGPoint(x: strip.minX + CGFloat(x), y: strip.minY + CGFloat(y))
+                    if near.contains(where: { $0.contains(point) }) { continue }
+                    let pixel = bytes + (y * source.width + x) * 4
+                    sum.red += Int(pixel[0])
+                    sum.green += Int(pixel[1])
+                    sum.blue += Int(pixel[2])
+                    sum.alpha += Int(pixel[3])
+                }
+            }
+        }
+        guard sum.alpha > 0 else { return [0.5, 0.5, 0.5] }
+        return [sum.red, sum.green, sum.blue].map { CGFloat($0) / CGFloat(sum.alpha) }
+    }
+
+    /// The same number for the same block every time (SplitMix64).
+    private static func random(_ seed: UInt64, _ row: Int, _ column: Int) -> UInt64 {
+        var z = seed &+ (UInt64(row) << 16 | UInt64(column) &+ 1) &* 0x9E37_79B9_7F4A_7C15
+        z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+        return z ^ (z >> 31)
+    }
+
+    /// Grows with the area, only so that a large one does not look busy.
+    static func blockSide(for size: CGSize) -> CGFloat {
+        min(max(min(size.width, size.height) / 4, 16), 64)
     }
 }
 

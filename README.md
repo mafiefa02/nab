@@ -32,7 +32,7 @@ Click a text to edit it, or drag it to move it. To pick a new area, drag outside
 
 **Move the pointer by keyboard:** arrow keys move it, and it speeds up while held. ⇧ with an arrow jumps 50 points. Space is the mouse button: press once to hold, again to let go.
 
-Blur replaces the area with large flat blocks taken from the average colour, so the original detail is not in the copy.
+Blur paints solid blocks over the area. Their colour comes from just outside it, so nothing of what was there is left in the copy.
 
 ## Build and install
 

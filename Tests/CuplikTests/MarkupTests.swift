@@ -47,15 +47,84 @@ import Testing
         #expect(try row(bottom, of: image) == row(bottom, of: picture.image))
     }
 
+    /// A flat grey picture with `secret` painted into one area.
+    private func picture(hiding area: CGRect, scale: CGFloat, secret: (CGContext) -> Void) throws -> Picture {
+        let size = CGSize(width: 200, height: 100)
+        let context = try #require(bitmap(Int(size.width * scale), Int(size.height * scale)))
+        context.setFillColor(gray: 0.6, alpha: 1)
+        context.fill(CGRect(x: 0, y: 0, width: context.width, height: context.height))
+        context.clip(to: CGRect(
+            x: area.minX * scale, y: area.minY * scale, width: area.width * scale, height: area.height * scale
+        ).integral)
+        secret(context)
+        let image = try #require(context.makeImage())
+        let rect = CGRect(origin: .zero, size: size)
+        return Picture(image: image, rect: rect, display: FrozenDisplay(frame: rect, visibleFrame: rect, scale: scale, image: image))
+    }
+
+    private func bytes(_ image: CGImage) throws -> [UInt8] {
+        let context = try #require(bitmap(image.width, image.height))
+        context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+        let data = try #require(context.data)
+        return Array(UnsafeRawBufferPointer(start: data, count: image.width * image.height * 4))
+    }
+
+    /// Dark, light and see-through content that must all look the same once blurred.
+    private let secrets: [(CGContext) -> Void] = [
+        { _ in },
+        { $0.setFillColor(gray: 0, alpha: 1); $0.fill(CGRect(x: 0, y: 0, width: 230, height: 400)) },
+        { $0.clear(CGRect(x: 0, y: 0, width: 190, height: 90)) },
+    ]
+
     @Test(arguments: [1, 2] as [CGFloat])
-    func blurLeavesOnlyFlatBlocks(scale: CGFloat) throws {
-        let picture = try picture(scale: scale)
-        let rect = CGRect(x: 40, y: 20, width: 96, height: 60)
-        let image = try #require(Markup.render(picture, marks: [.blur(rect)]))
-        let values = try row(Int(50 * scale), of: image)
-        let inside = values[Int(rect.minX * scale)..<Int(rect.maxX * scale)]
-        #expect(inside.allSatisfy { abs(Int($0) - 128) <= 8 })
-        #expect(values.prefix(8) == [0, 0, 255, 255, 0, 0, 255, 255])
+    func blurDoesNotDependOnWhatItHides(scale: CGFloat) throws {
+        for area in [
+            CGRect(x: 40, y: 20, width: 96, height: 60), CGRect(x: 40.3, y: 20.7, width: 95.9, height: 59.2),
+            CGRect(x: 0, y: 0, width: 200, height: 100), CGRect(x: -10, y: 60, width: 60, height: 80),
+        ] {
+            let copies = try secrets.map {
+                try bytes(#require(Markup.render(picture(hiding: area, scale: scale, secret: $0), marks: [.blur(area)])))
+            }
+            #expect(copies[1] == copies[0])
+            #expect(copies[2] == copies[0])
+        }
+    }
+
+    @Test func overlappingAndTouchingBlursDoNotLeakIntoEachOther() throws {
+        let hidden = CGRect(x: 60, y: 20, width: 60, height: 60)
+        for other in [CGRect(x: 100, y: 30, width: 60, height: 40), CGRect(x: 120, y: 20, width: 40, height: 60)] {
+            for marks in [[Mark.blur(hidden), .blur(other)], [.blur(other), .blur(hidden)]] {
+                let copies = try secrets.map {
+                    try bytes(#require(Markup.render(picture(hiding: hidden, scale: 2, secret: $0), marks: marks)))
+                }
+                #expect(copies[1] == copies[0])
+                #expect(copies[2] == copies[0])
+            }
+        }
+    }
+
+    @Test func blurIsSolidOverClearCorners() throws {
+        let area = CGRect(x: 0, y: 0, width: 200, height: 100)
+        let image = try #require(Markup.render(picture(hiding: area, scale: 1, secret: secrets[2]), marks: [.blur(area)]))
+        let pixels = try bytes(image)
+        #expect(stride(from: 3, to: pixels.count, by: 4).allSatisfy { pixels[$0] == 255 })
+    }
+
+    @Test func aTextUnderABlurLeavesNoShapeInTheAlpha() throws {
+        let clear = CGRect(x: 0, y: 0, width: 200, height: 100)
+        let picture = try picture(hiding: clear, scale: 2, secret: { $0.clear(CGRect(x: 0, y: 0, width: 400, height: 200)) })
+        let area = CGRect(x: 20, y: 20, width: 120, height: 60)
+        let blur = Mark.blur(area), text = Mark.text("Secret", topLeft: CGPoint(x: 40, y: 60), .red)
+        let with = try bytes(#require(Markup.render(picture, marks: [text, blur])))
+        #expect(try with == bytes(#require(Markup.render(picture, marks: [blur]))))
+    }
+
+    @Test func blurTakesItsColourFromAround() throws {
+        let area = CGRect(x: 40, y: 20, width: 96, height: 60)
+        let image = try #require(Markup.render(picture(hiding: area, scale: 1, secret: secrets[1]), marks: [.blur(area)]))
+        let inside = try row(50, of: image)[40..<136].map(Int.init)
+        #expect(inside.allSatisfy { abs($0 - 153) <= 14 })
+        #expect(Set(inside).count > 1)
     }
 
     @Test func blurBlocksGrowWithTheArea() {

@@ -362,6 +362,7 @@ func launchApp() throws {
 func stopApp() {
     if let app, app.isRunning {
         app.terminate()
+        kill(app.processIdentifier, SIGCONT) // failedCopy may have been cut short while it was paused
         app.waitUntilExit()
     }
     app = nil

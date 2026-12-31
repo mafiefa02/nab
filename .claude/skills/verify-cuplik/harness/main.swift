@@ -147,6 +147,15 @@ do {
         for (index, item) in try Snapshot.current().items.enumerated() {
             print("  item \(index + 1):", item.map { "\($0.type) (\($0.data.count) bytes)" }.joined(separator: ", "))
         }
+    case "hog": // See failedCopy. Pauses our Cuplik again and again and clears the clipboard in each pause.
+        let pid = pid_t(arguments[1])!
+        while getppid() != 1 {
+            kill(pid, SIGSTOP)
+            pasteboard.clearContents()
+            kill(pid, SIGCONT)
+            usleep(50)
+        }
+        kill(pid, SIGCONT)
     default: exit(64)
     }
 } catch {

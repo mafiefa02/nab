@@ -6,6 +6,7 @@ Arrow keys move the real pointer and Space is its button, both when picking and 
 - `move`: 1 pt, 50 pt with ⇧, faster while held, diagonal
 - `press`: Space holds and lets go, Escape drops only that drag
 - `whole-job`: pick an area, draw a box, type, move the text, copy
+- `first-space`: after Return finishes an area, or Space presses a button, the next Space works (the button case is in `editor`)
 - `buttons`: Space presses a toolbar button, hovering shows its hint
 
 ## How to get to it (user POV)

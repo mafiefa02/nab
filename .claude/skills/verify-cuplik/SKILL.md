@@ -8,7 +8,7 @@ description: Drives the real Cuplik app (macOS menu bar screenshot tool) with re
 One command builds the app, drives it and cleans up. Paths are relative to the repo root.
 
 ```
-.claude/skills/verify-cuplik/verify run                  # all five scenarios, about a minute
+.claude/skills/verify-cuplik/verify run                  # all five scenarios, about 80 seconds
 .claude/skills/verify-cuplik/verify run editor keyboard  # some of them
 .claude/skills/verify-cuplik/verify --out DIR run        # screenshots go to DIR
 ```

@@ -6,6 +6,7 @@ Drag over the frozen screen. Letting go opens the editor, and Return copies the 
 - `drag`: dimming, border and size label while dragging
 - `exact`: right pixels, natural paste size, display colour profile
 - `cancel`: Escape, right click, ⇧⌘X again, Escape while freezing
+- `speed`: prints how fast a full-screen picture closes and copies
 - `twice`: a quick double press opens one overlay
 
 ## How to get to it (user POV)

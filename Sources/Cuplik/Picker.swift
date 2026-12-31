@@ -71,6 +71,8 @@ final class Picker: StageInput {
         }
     }
 
+    func command(_ event: NSEvent) {}
+
     private func hover() {
         highlight(screen.window(at: pointer))
     }

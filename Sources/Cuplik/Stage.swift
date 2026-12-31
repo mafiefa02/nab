@@ -9,6 +9,8 @@ protocol StageInput: AnyObject {
     func move(to point: CGPoint)
     func release(at point: CGPoint)
     func keyDown(_ event: NSEvent)
+    /// A key pressed with ⌘. There is no main menu to handle these.
+    func command(_ event: NSEvent)
 }
 
 /// The frozen screen: one overlay per display, sharing one stream of input.
@@ -36,9 +38,10 @@ final class Stage {
         overlays.first { $0.frame == display.frame } ?? overlays[0]
     }
 
-    /// Highlights a global rect, which may cross displays. Nil shows the plain still.
-    func highlight(_ target: CGRect?) {
-        for overlay in overlays { overlay.view.highlight(target) }
+    /// Outlines a global rect, which may cross displays, and dims the rest. Nil shows the plain still.
+    /// With `dimmed`, the rect is dimmed too, for a picture that is drawn on top of it.
+    func highlight(_ target: CGRect?, dimmed: Bool = false) {
+        for overlay in overlays { overlay.view.highlight(target, dimmed: dimmed) }
     }
 
     func close() {
@@ -78,12 +81,19 @@ final class Overlay: NSPanel {
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         hasShadow = false
+        allowsToolTipsWhenApplicationIsInactive = true
         contentView = view
         initialFirstResponder = view
         setFrame(display.frame, display: false)
     }
 
     override var canBecomeKey: Bool { true }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.type == .keyDown, event.modifierFlags.contains(.command) else { return false }
+        view.stage?.input?.command(event)
+        return true
+    }
 }
 
 final class OverlayView: NSView {
@@ -123,7 +133,7 @@ final class OverlayView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func highlight(_ target: CGRect?) {
+    func highlight(_ target: CGRect?, dimmed: Bool) {
         withoutAnimation {
             label.layer.isHidden = true
             dim.isHidden = target == nil
@@ -132,7 +142,7 @@ final class OverlayView: NSView {
             let hole = target.offsetBy(dx: -origin.x, dy: -origin.y).intersection(bounds)
             let path = CGMutablePath()
             path.addRect(bounds)
-            path.addRect(hole)
+            if !dimmed { path.addRect(hole) }
             dim.path = path
             border.isHidden = hole.isEmpty
             if !hole.isEmpty { border.frame = hole.insetBy(dx: -border.borderWidth, dy: -border.borderWidth) }
@@ -159,14 +169,22 @@ final class OverlayView: NSView {
     override var acceptsFirstResponder: Bool { true }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
-    override func cursorUpdate(with event: NSEvent) { NSCursor.crosshair.set() }
+    override func cursorUpdate(with event: NSEvent) { showCursor(at: event.locationInWindow) }
+
+    private func showCursor(at point: CGPoint) {
+        switch hitTest(point) {
+        case self: NSCursor.crosshair.set()
+        case is NSTextView: NSCursor.iBeam.set()
+        default: NSCursor.arrow.set()
+        }
+    }
 
     override func mouseDown(with event: NSEvent) { stage?.mouseDown(at: globalPoint(of: event)) }
     override func mouseDragged(with event: NSEvent) { stage?.mouseMoved(to: globalPoint(of: event)) }
     override func mouseUp(with event: NSEvent) { stage?.mouseUp(at: globalPoint(of: event)) }
     override func rightMouseDown(with event: NSEvent) { stage?.rightMouseDown() }
     override func mouseMoved(with event: NSEvent) {
-        NSCursor.crosshair.set()
+        showCursor(at: event.locationInWindow)
         stage?.mouseMoved(to: globalPoint(of: event))
     }
 

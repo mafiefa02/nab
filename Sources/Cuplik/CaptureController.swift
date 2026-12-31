@@ -1,12 +1,17 @@
 import AppKit
 import Carbon.HIToolbox
 
+private struct CropFailed: LocalizedError {
+    let errorDescription: String? = "That part of the screen could not be read."
+}
+
 final class CaptureController {
     private enum Session {
         case idle
         case freezing(Task<Void, Never>)
         case selecting(Stage, Picker)
         case capturingWindow(Stage, Task<Void, Never>)
+        case editing(Stage, Editor)
     }
 
     private var session = Session.idle {
@@ -42,6 +47,8 @@ final class CaptureController {
         case .idle: freeze()
         case .freezing: break
         case .selecting, .capturingWindow: end()
+        // The work stays. This only brings the keyboard back if another app took it.
+        case .editing(let stage, _): stage.takeKeyboard()
         }
     }
 
@@ -63,8 +70,8 @@ final class CaptureController {
         })
     }
 
-    private func select(from screen: FrozenScreen, on stage: Stage) {
-        let picker = Picker(screen, on: stage) { [weak self] target in
+    private func select(from screen: FrozenScreen, on stage: Stage, continuing press: Press? = nil) {
+        let picker = Picker(screen, on: stage, press: press) { [weak self] target in
             switch target {
             case .area(let selection, let display):
                 self?.edit(Picture(cropping: display, to: selection), of: screen, on: stage)
@@ -86,10 +93,29 @@ final class CaptureController {
     }
 
     private func edit(_ picture: Picture?, of screen: FrozenScreen, on stage: Stage) {
+        guard let picture else {
+            end()
+            Alerts.captureFailed(CropFailed())
+            return
+        }
+        let editor = Editor(
+            picture, on: stage,
+            onCopy: { [weak self] in self?.copy(picture, marks: $0) },
+            onReselect: { [weak self] press in
+                guard let self, case .editing(_, let editor) = session else { return }
+                editor.close()
+                select(from: screen, on: stage, continuing: press)
+            }
+        )
+        stage.input = editor
+        session = .editing(stage, editor)
+    }
+
+    private func copy(_ picture: Picture, marks: [Mark]) {
         end()
         do {
-            guard let picture else { throw Clipboard.WriteFailed() }
-            try Clipboard.write(picture.image, scale: picture.scale)
+            guard let image = Markup.render(picture, marks: marks) else { throw Clipboard.WriteFailed() }
+            try Clipboard.write(image, scale: picture.scale)
             onCopied()
         } catch {
             Alerts.captureFailed(error)
@@ -100,7 +126,7 @@ final class CaptureController {
         switch session {
         case .idle: break
         case .freezing(let task): task.cancel()
-        case .selecting(let stage, _): stage.close()
+        case .selecting(let stage, _), .editing(let stage, _): stage.close()
         case .capturingWindow(let stage, let task):
             task.cancel()
             stage.close()

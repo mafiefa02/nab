@@ -36,6 +36,9 @@ final class TextField: NSTextView {
     var onReturn: () -> Void = {}
     var onEscape: () -> Void = {}
     private var wasComposing = false
+    // Otherwise every text shares the window's, and undo in one reaches into the last.
+    private let ownUndoManager = UndoManager()
+    override var undoManager: UndoManager? { ownUndoManager }
 
     convenience init(_ string: String, _ colour: Colour) {
         self.init(frame: .zero)

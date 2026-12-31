@@ -59,6 +59,7 @@ final class Stage {
     /// Out of sight at once, with everything kept, in case it has to come back.
     func hide() {
         for overlay in overlays { overlay.orderOut(nil) }
+        CATransaction.flush() // or they stay visible until the work that follows is done
     }
 
     func show() {

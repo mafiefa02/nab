@@ -37,7 +37,7 @@ final class Toolbar: NSView {
         super.init(frame: .zero)
 
         wantsLayer = true
-        layer?.backgroundColor = NSColor(srgbRed: 0.133, green: 0.133, blue: 0.145, alpha: 1).cgColor
+        layer?.backgroundColor = NSColor.panel.cgColor
         layer?.cornerRadius = 10
         layer?.borderWidth = 0.5
         layer?.borderColor = NSColor.white.withAlphaComponent(0.16).cgColor
@@ -73,8 +73,15 @@ final class Toolbar: NSView {
         add(copy, width: ceil(copy.attributedTitle.size().width) + 20)
         hint.layer.isHidden = true
         layer?.addSublayer(hint.layer)
-        clipsToBounds = false // the hint sits outside
+        clipsToBounds = false // the hint and the shadow sit outside
         setFrameSize(CGSize(width: x - 1 + padding, height: height + 2 * padding))
+
+        let shadow = NSShadow()
+        shadow.shadowColor = .black.withAlphaComponent(0.32)
+        shadow.shadowBlurRadius = 12
+        shadow.shadowOffset = CGSize(width: 0, height: -8)
+        self.shadow = shadow
+        layer?.shadowPath = CGPath(roundedRect: bounds, cornerWidth: 10, cornerHeight: 10, transform: nil)
     }
 
     @available(*, unavailable)
@@ -183,7 +190,7 @@ private final class ToolbarButton: NSButton {
             .font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: color,
         ])
         let configuration = NSImage.SymbolConfiguration(pointSize: 10, weight: .medium)
-            .applying(.init(paletteColors: [color.withAlphaComponent(0.6)]))
+            .applying(.init(paletteColors: [NSColor(white: 0.64, alpha: 1)]))
         if let image = NSImage(systemSymbolName: symbol, accessibilityDescription: nil)?
             .withSymbolConfiguration(configuration) {
             let attachment = NSTextAttachment()

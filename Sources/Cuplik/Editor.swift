@@ -56,7 +56,7 @@ final class Editor: NSObject, StageInput, NSTextViewDelegate {
         super.init()
 
         let frame = picture.display.frame
-        stage.highlight(picture.rect.offsetBy(dx: frame.minX, dy: frame.minY), dimmed: true)
+        stage.highlight(picture.rect.offsetBy(dx: frame.minX, dy: frame.minY), cornerRadius: picture.cornerRadius, dimmed: true)
         let overlay = stage.overlay(for: picture.display)
         overlay.view.addSubview(canvas)
         overlay.view.addSubview(toolbar)

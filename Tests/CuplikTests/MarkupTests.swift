@@ -133,6 +133,17 @@ import Testing
         #expect(Markup.blockSide(for: CGSize(width: 1440, height: 900)) == 64)
     }
 
+    @Test(arguments: [0, 10, 16, 26] as [CGFloat])
+    func cornerRadiusIsReadFromTheClearCorners(radius: CGFloat) throws {
+        let size = CGRect(x: 0, y: 0, width: 200, height: 100), context = try #require(bitmap(400, 200))
+        context.scaleBy(x: 2, y: 2)
+        context.addPath(CGPath(roundedRect: size, cornerWidth: radius, cornerHeight: radius, transform: nil))
+        context.fillPath()
+        let image = try #require(context.makeImage())
+        let display = FrozenDisplay(frame: size, visibleFrame: size, scale: 2, image: image)
+        #expect(abs(Picture(image: image, rect: size, display: display).cornerRadius - radius) < 1)
+    }
+
     @Test func undoAndRedo() {
         let first = Mark.blur(CGRect(x: 0, y: 0, width: 10, height: 10))
         let second = Mark.box(CGRect(x: 0, y: 0, width: 10, height: 10), .red)

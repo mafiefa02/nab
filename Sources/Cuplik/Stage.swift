@@ -49,8 +49,8 @@ final class Stage {
 
     /// Outlines a global rect, which may cross displays, and dims the rest. Nil shows the plain still.
     /// With `dimmed`, the rect is dimmed too, for a picture that is drawn on top of it.
-    func highlight(_ target: CGRect?, dimmed: Bool = false) {
-        for overlay in overlays { overlay.view.highlight(target, dimmed: dimmed) }
+    func highlight(_ target: CGRect?, cornerRadius: CGFloat = 0, dimmed: Bool = false) {
+        for overlay in overlays { overlay.view.highlight(target, cornerRadius: cornerRadius, dimmed: dimmed) }
     }
 
     /// Call when keys start to mean something else, or a held arrow would carry on.
@@ -148,29 +148,36 @@ final class OverlayView: NSView {
     fileprivate weak var stage: Stage?
 
     private let origin: CGPoint
-    private let dim = CAShapeLayer()
+    private let still: CGImage
+    private let dim = CALayer()
+    /// The bright part: a piece of the still, or a window's own picture.
+    private let lit = CALayer()
     private let border = CALayer()
     private let label: Label
 
     fileprivate init(display: FrozenDisplay) {
         origin = display.frame.origin
+        still = display.image
         label = Label(scale: display.scale)
         super.init(frame: CGRect(origin: .zero, size: display.frame.size))
 
-        let still = CALayer()
-        still.contents = display.image
-        still.frame = bounds
-        layer = still
+        let base = CALayer()
+        base.contents = still
+        base.frame = bounds
+        layer = base
         wantsLayer = true
 
         dim.frame = bounds
-        dim.fillRule = .evenOdd
-        dim.fillColor = NSColor.black.withAlphaComponent(0.35).cgColor
+        dim.backgroundColor = NSColor.black.withAlphaComponent(0.35).cgColor
+        lit.masksToBounds = true
+        lit.cornerCurve = .continuous
+        lit.magnificationFilter = .nearest
+        border.cornerCurve = .continuous
         border.borderColor = .white
         border.borderWidth = 1 / display.scale
-        for overlay in [dim, border, label.layer] {
+        for overlay in [dim, lit, border, label.layer] {
             overlay.isHidden = true
-            still.addSublayer(overlay)
+            base.addSublayer(overlay)
         }
 
         addTrackingArea(NSTrackingArea(
@@ -181,20 +188,39 @@ final class OverlayView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func highlight(_ target: CGRect?, dimmed: Bool) {
+    fileprivate func highlight(_ target: CGRect?, cornerRadius: CGFloat, dimmed: Bool) {
         withoutAnimation {
+            let part = target.map { $0.offsetBy(dx: -origin.x, dy: -origin.y).intersection(bounds) } ?? .null
             label.layer.isHidden = true
             dim.isHidden = target == nil
-            border.isHidden = target == nil
-            guard let target else { return }
-            let hole = target.offsetBy(dx: -origin.x, dy: -origin.y).intersection(bounds)
-            let path = CGMutablePath()
-            path.addRect(bounds)
-            if !dimmed { path.addRect(hole) }
-            dim.path = path
-            border.isHidden = hole.isEmpty
-            if !hole.isEmpty { border.frame = hole.insetBy(dx: -border.borderWidth, dy: -border.borderWidth) }
+            lit.isHidden = part.isEmpty || dimmed
+            border.isHidden = part.isEmpty
+            guard !part.isEmpty else { return }
+            lit.contents = still
+            lit.contentsRect = CGRect(
+                x: part.minX / bounds.width, y: part.minY / bounds.height,
+                width: part.width / bounds.width, height: part.height / bounds.height
+            )
+            lit.frame = part
+            lit.cornerRadius = cornerRadius
+            outline(part, cornerRadius: cornerRadius)
         }
+    }
+
+    /// Swaps the lit piece of the still for a window's own picture.
+    func show(_ picture: Picture) {
+        withoutAnimation {
+            lit.contents = picture.image
+            lit.contentsRect = CGRect(x: 0, y: 0, width: 1, height: 1)
+            lit.frame = picture.rect
+            lit.cornerRadius = 0
+            outline(picture.rect, cornerRadius: picture.cornerRadius)
+        }
+    }
+
+    private func outline(_ rect: CGRect, cornerRadius: CGFloat) {
+        border.frame = rect.insetBy(dx: -border.borderWidth, dy: -border.borderWidth)
+        border.cornerRadius = cornerRadius == 0 ? 0 : cornerRadius + border.borderWidth
     }
 
     func showSize(of selection: Selection, near pointer: CGPoint) {

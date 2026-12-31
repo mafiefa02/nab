@@ -81,6 +81,15 @@ enum ScreenFreezer {
         return Picture(image: visible, rect: selection.rect, display: display)
     }
 
+    /// The window's part on each display it touches.
+    static func pictures(of window: Window, in screen: FrozenScreen) async -> [Picture] {
+        var pictures: [Picture] = []
+        for display in screen.displays where display.frame.intersects(window.frame) {
+            if let picture = await picture(of: window, on: display, in: screen) { pictures.append(picture) }
+        }
+        return pictures
+    }
+
     private static func capture(_ filter: SCContentFilter, pixels: CGSize) async throws -> CGImage {
         let configuration = SCStreamConfiguration()
         configuration.width = Int(pixels.width)

@@ -6,9 +6,10 @@ A small window leads a new user to the first copied picture. The window is also 
 - `card`: the practice card opens on first launch and can be picked like any window
 - `copied`: the copy is the card, whole, and the window stays open to show it
 - `once`: after the first copy, a new launch opens no window
+- `dock`: the Dock icon is there with the window, and not on that next launch
 
 ## How to get to it (user POV)
-Open Nab for the first time, or choose Getting Started… in its menu.
+Open Nab for the first time, or choose Getting Started… in either of its menus.
 
 ## Driving it with verify
 Preconditions: none beyond the doctor. The scenario starts Nab with `launchApp(.new)`.

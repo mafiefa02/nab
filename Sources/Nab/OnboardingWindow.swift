@@ -7,7 +7,7 @@ private typealias Style = OnboardingStyle
 final class OnboardingGuide: NSObject, NSWindowDelegate {
     private var onboarding = Onboarding(progress: savedProgress)
     /// Only while it is open.
-    private var window: OnboardingWindow?
+    private var window: OnboardingWindow? { didSet { onOpenChange() } }
     private var ticks: Task<Void, Never>?
     private let otherApps = OtherApps()
     private var picture: CopiedPicture?
@@ -18,17 +18,17 @@ final class OnboardingGuide: NSObject, NSWindowDelegate {
     private let claimShortcut: () -> Bool
     private let warmUp: () -> Void
     private let onSettings: () -> Void
-    private let onClose: () -> Void
+    private let onOpenChange: () -> Void
 
     /// `claimShortcut` returns whether the shortcut is ours. `warmUp` makes a first capture.
     init(
         claimShortcut: @escaping () -> Bool, warmUp: @escaping () -> Void,
-        onSettings: @escaping () -> Void, onClose: @escaping () -> Void
+        onSettings: @escaping () -> Void, onOpenChange: @escaping () -> Void
     ) {
         self.claimShortcut = claimShortcut
         self.warmUp = warmUp
         self.onSettings = onSettings
-        self.onClose = onClose
+        self.onOpenChange = onOpenChange
     }
 
     private static var savedProgress: Onboarding.Progress {
@@ -37,6 +37,7 @@ final class OnboardingGuide: NSObject, NSWindowDelegate {
     }
 
     var isUnfinished: Bool { onboarding.progress != .done }
+    var isOpen: Bool { window != nil }
 
     func startIfNeeded() {
         if isUnfinished { open() }
@@ -62,9 +63,11 @@ final class OnboardingGuide: NSObject, NSWindowDelegate {
     func shortcutChanged() {
         onboarding.handle(.keysChanged)
         // Even at the same step, because the page may show the old keys.
-        guard let window else { return }
-        window.show(page(), animated: true)
-        entered()
+        showPage()
+    }
+
+    func menuBarChanged() {
+        if onboarding.step == .copied { showPage() }
     }
 
     func captureEnded() {
@@ -90,13 +93,17 @@ final class OnboardingGuide: NSObject, NSWindowDelegate {
         onboarding.handle(event)
         if onboarding.progress != before.progress { Self.savedProgress = onboarding.progress }
         let isNewPicture = if case .copied = event { onboarding.step == .copied } else { false }
-        guard let window, onboarding.step != before.step || isNewPicture else { return }
+        if onboarding.step != before.step || isNewPicture { showPage() }
+    }
+
+    private func showPage() {
+        guard let window else { return }
         window.show(page(), animated: true)
         entered()
     }
 
     private func page() -> OnboardingPage {
-        let page = OnboardingPage(onboarding.step, shortcut: .current, picture: picture)
+        let page = OnboardingPage(onboarding.step, shortcut: .current, isInMenuBar: StatusItem.isWanted, picture: picture)
         page.onAction = { [weak self] in self?.perform($0) }
         return page
     }
@@ -162,7 +169,6 @@ final class OnboardingGuide: NSObject, NSWindowDelegate {
         ticks?.cancel()
         otherApps.stop()
         (window, picture, avoidedSettings) = (nil, nil, nil)
-        onClose()
     }
 
     // MARK: Every second

@@ -48,7 +48,7 @@ import Testing
         let (changes, changed) = AsyncStream.makeStream(of: Keep.self)
         let settings = SettingsWindow(
             shelf: shelf, changeShortcut: { _ in nil }, pauseShortcut: { _ in }, isShortcutTaken: { false },
-            onKeepChange: { changed.yield(.chosen) }, onClose: {}
+            onKeepChange: { changed.yield(.chosen) }, onMenuBarChange: {}, onClose: {}
         )
         let popUp = try #require(find(NSPopUpButton.self, in: settings.window.contentView))
 
@@ -59,6 +59,28 @@ import Testing
         for await keep in changes where keep == .week { break }
         #expect(Keep.chosen == .week)
         #expect(await shelf.keep == .week)
+    }
+
+    @Test func hidingTheMenuBarIconSaysHowToGetBack() throws {
+        let before = UserDefaults.standard.object(forKey: "menuBar")
+        defer { UserDefaults.standard.set(before, forKey: "menuBar") }
+        UserDefaults.standard.removeObject(forKey: "menuBar")
+        var changes: [Bool] = []
+        let settings = SettingsWindow(
+            shelf: Shelf(folder: FileManager.default.temporaryDirectory.appending(path: "nab-settings-\(UUID().uuidString)"), keep: .month),
+            changeShortcut: { _ in nil }, pauseShortcut: { _ in }, isShortcutTaken: { false },
+            onKeepChange: {}, onMenuBarChange: { changes.append(StatusItem.isWanted) }, onClose: {}
+        )
+        let menuBar = try #require(find(NSSwitch.self, in: settings.window.contentView))
+        #expect(menuBar.state == .on && menuBar.accessibilityHelp() == nil)
+
+        menuBar.performClick(nil)
+        #expect(changes == [false])
+        #expect(menuBar.accessibilityHelp() != nil)
+
+        menuBar.performClick(nil)
+        #expect(changes == [false, true])
+        #expect(menuBar.accessibilityHelp() == nil)
     }
 
     private func find<T: NSView>(_ type: T.Type, in view: NSView?) -> T? {

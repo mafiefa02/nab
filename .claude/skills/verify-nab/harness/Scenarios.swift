@@ -530,6 +530,7 @@ func keyboard() async throws {
     try move(400, 300)
     try open()
     try key(kVK_RightArrow)
+    _ = waitUntil(0.5) { pointer() != at(400, 300) } // the first key after a launch can take 0.1 s
     pump(0.05)
     check(pointer() == at(401, 300), "an arrow moves 1 pt")
     try key(kVK_DownArrow, .maskShift)
@@ -653,7 +654,7 @@ func menu() async throws {
     let item = try menuBarItem()
     func closeMenu() throws { try key(kVK_Escape); pump(0.3); leakedKeys = 0 }
 
-    let clash = "⇧⌘X is used by another app"
+    let clash = "Another app uses ⇧⌘X"
     check(openMenu(item) == ["Capture", clash, "Screenshots…", "Settings…", "Getting Started…", "Quit Nab"], "the menu says the shortcut is taken")
     try closeMenu()
     if let reference = taken { UnregisterEventHotKey(reference) }
@@ -708,9 +709,31 @@ func copySelection(blurring: Bool = false) throws -> Data? {
 }
 
 /// Whether the frontmost app is back to being us, with no window of Nab left.
+func isFront(_ pid: pid_t) -> Bool { NSWorkspace.shared.frontmostApplication?.processIdentifier == pid }
+
+/// Takes the front again too. When Nab hides or gives up its Dock icon, macOS passes over this program,
+/// which is not a normal app, so `handsBack` checks with the Finder who comes to the front.
 func isBackWithUs() -> Bool {
-    waitUntil(2) { nabWindow("Screenshots") == nil && nabWindow("Settings") == nil
-        && NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid() } != nil
+    guard waitUntil(2, { nabWindow("Screenshots") == nil && nabWindow("Settings") == nil }) != nil else { return false }
+    pump(0.3)
+    NSApp.activate(ignoringOtherApps: true)
+    floorWindow.orderFrontRegardless() // the app that macOS chose brought its windows along
+    return waitUntil(2) { isFront(getpid()) } != nil
+}
+
+/// Whether the Finder is in front again after `leave`, and stays there. Sends no input, because the Finder is the operator's.
+func handsBack(_ leave: (AXUIElement) -> AXUIElement?) async throws -> Bool {
+    guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first else { throw Abort("the Finder is not running") }
+    finder.activate()
+    guard waitUntil(2, { isFront(finder.processIdentifier) }) != nil else { throw Abort("could not bring the Finder to the front") }
+    try await reopenNab()
+    guard waitUntil(3, { isFront(app!.processIdentifier) && nabWindow("Screenshots") != nil }) != nil else { throw Abort("Nab did not come to the front") }
+    pump(0.5)
+    guard let control = leave(AXUIElementCreateApplication(app!.processIdentifier)) else { return false }
+    press(control)
+    guard waitUntil(2, { nabWindow("Screenshots") == nil }) != nil else { return false }
+    pump(0.6)
+    return isFront(finder.processIdentifier)
 }
 
 func openScreenshots() throws -> CGRect {
@@ -726,6 +749,7 @@ func openScreenshots() throws -> CGRect {
 
 func history() async throws {
     let first = try copySelection()
+    check(policyBecomes(.accessory), "without a window, Nab has no Dock icon")
     check(waitUntil(2) { savedPictures().count == 1 } != nil, "a copy is saved")
     check(first != nil && (try? Data(contentsOf: savedPictures()[0])) == first, "the file is byte for byte what the clipboard got")
 
@@ -743,6 +767,7 @@ func history() async throws {
     nabMayBeInFront = true
     defer { nabMayBeInFront = false }
     let frame = try openScreenshots()
+    check(policyBecomes(.regular), "with a window open, it has one")
     try await save("history-window", frame)
     try key(kVK_Space)
     pump(0.4)
@@ -758,11 +783,18 @@ func history() async throws {
     check(difference(ringOnFirst, ringOnSecond, tolerance: 40) > 2000, "Right moves a ring that can be seen")
     let again = try copied { try key(kVK_Return) }
     check(again != nil && pasteboard.data(forType: .png) == first, "Right and Return copy the older picture, byte for byte")
-    check(isBackWithUs(), "Return closes the window and the app before it is in front again")
+    check(isBackWithUs(), "Return closes the window")
+    check(policyBecomes(.accessory), "and the Dock icon goes")
     pump(0.5)
     check(savedPictures().count == 2, "copying again saves no second file")
 
     _ = try openScreenshots()
+    try key(kVK_ANSI_M, .maskCommand)
+    check(waitUntil(2) { nabWindow("Screenshots") == nil } != nil, "⌘M minimizes the window")
+    check(policyBecomes(.regular), "and the Dock icon stays")
+    try await reopenNab()
+    check(waitUntil(2) { nabWindow("Screenshots") != nil && keyWindowTitle()?.hasPrefix("Screenshots") == true } != nil, "opening Nab again brings it back")
+    pump(0.5)
     try key(kVK_Delete)
     try key(kVK_ANSI_Z, .maskCommand)
     pump(0.2)
@@ -791,14 +823,39 @@ func history() async throws {
 
     pump(0.3)
     check(keyWindowTitle()?.hasPrefix("Screenshots") == true, "after that capture the keyboard is back in Nab's window")
+    try key(kVK_ANSI_A, .maskCommand)
+    try key(kVK_Delete)
+    pump(0.3)
+    try await save("history-deleted", frame)
+    try key(kVK_ANSI_Z, .maskCommand)
+    pump(0.3)
     try key(kVK_ANSI_H, .maskCommand)
     check(isBackWithUs(), "⌘H hides Nab")
+    check(policyBecomes(.regular), "and the Dock icon stays")
     try open()
     try key(kVK_Escape)
     closes("a capture opens and closes while Nab is hidden")
     pump(0.3)
     check(nabWindow("Screenshots") == nil, "and does not bring the window back")
+
+    check(try await handsBack { app in
+        let menus = (value(app, "AXMenuBar") as! AXUIElement?).map(children) ?? []
+        return menus.flatMap(children).flatMap(children).first { value($0, "AXTitle") as? String == "Hide Nab" }
+    }, "Hide Nab brings the app before it to the front")
+    check(try await handsBack { app in
+        (value(app, "AXFocusedWindow") as! AXUIElement?).flatMap { value($0, "AXCloseButton") as! AXUIElement? }
+    }, "and so does closing the last window")
+    check(isBackWithUs(), "Nab has no window left")
     leakedKeys = 0
+}
+
+/// ⌘, from the screenshots window, which must be the key window.
+func openSettings() throws -> CGRect {
+    try key(kVK_ANSI_Comma, .maskCommand)
+    guard waitUntil(2, { nabWindow("Settings") != nil && keyWindowTitle() == "Settings" }) != nil,
+          let frame = nabWindow("Settings") else { throw Abort("⌘, did not open the settings") }
+    pump(0.4)
+    return frame
 }
 
 func settings() async throws {
@@ -808,9 +865,7 @@ func settings() async throws {
     nabMayBeInFront = true
     defer { nabMayBeInFront = false }
     _ = try openScreenshots()
-    try key(kVK_ANSI_Comma, .maskCommand)
-    guard waitUntil(2, { nabWindow("Settings") != nil }) != nil, let frame = nabWindow("Settings") else { throw Abort("⌘, did not open the settings") }
-    pump(0.4)
+    let frame = try openSettings()
     try await save("settings-window", frame)
 
     let new: CGEventFlags = [.maskControl, .maskAlternate, .maskCommand]
@@ -850,9 +905,11 @@ func settings() async throws {
     pump(0.3)
     try key(kVK_Escape)
     pump(0.2)
+    check(policyBecomes(.regular), "closing one of two windows keeps the Dock icon")
     try await save("history-not-kept", nabWindow("Screenshots") ?? .zero)
     try key(kVK_Escape)
     check(isBackWithUs(), "Escape closes both windows, one after the other")
+    check(policyBecomes(.accessory), "and the Dock icon goes with the last one")
 
     try key(kVK_ANSI_X, shortcut)
     pump(0.5)
@@ -864,6 +921,46 @@ func settings() async throws {
     pump(0.6)
     check(savedPictures().isEmpty, "without saving")
     leakedKeys = 0 // the old shortcut reached us, as it should
+
+    try await menuBarSwitch()
+}
+
+/// Turns "Show in menu bar" off, starts Nab again, and turns it back on.
+func menuBarSwitch() async throws {
+    /// From the shortcut, past "Keep screenshots for".
+    func flip() throws {
+        try key(kVK_DownArrow, times: 2)
+        try key(kVK_Space)
+    }
+    func closeBoth() throws {
+        try key(kVK_Escape)
+        guard waitUntil(2, { nabWindow("Settings") == nil && keyWindowTitle()?.hasPrefix("Screenshots") == true }) != nil else {
+            throw Abort("Escape did not close the settings")
+        }
+        try key(kVK_Escape)
+        guard isBackWithUs() else { throw Abort("the windows did not close") }
+    }
+
+    _ = try openScreenshots()
+    _ = try openSettings()
+    try flip()
+    check(waitUntil(2) { !hasMenuBarItem() } != nil, "turning the switch off removes the menu bar item")
+    pump(0.3)
+    try await save("settings-no-menu-bar", nabWindow("Settings") ?? .zero)
+    try closeBoth()
+
+    stopApp()
+    try launchApp(.again)
+    check(!hasMenuBarItem(), "and a relaunch keeps it off")
+    try await reopenNab()
+    guard waitUntil(3, { keyWindowTitle()?.hasPrefix("Screenshots") == true }) != nil else {
+        throw Abort("opening Nab again did not open the screenshots window")
+    }
+    pump(0.5)
+    _ = try openSettings()
+    try flip()
+    check(waitUntil(2) { hasMenuBarItem() } != nil, "turning it on brings the item back")
+    try closeBoth()
 }
 
 func onboarding() async throws {
@@ -888,6 +985,7 @@ func onboarding() async throws {
     try launchApp(.new)
     guard waitUntil(3, { card() != nil }) != nil, let number = card()?.number else { throw Abort("no window opened on first launch") }
     check(true, "a window opens on first launch")
+    check(policyBecomes(.regular), "with a Dock icon")
 
     // Nab may have come to the front. Input is only sent while we are there, and our floor must stay behind the card.
     NSApp.activate(ignoringOtherApps: true)
@@ -915,4 +1013,5 @@ func onboarding() async throws {
     try launchApp(.again)
     pump(1)
     check(card() == nil, "no window opens on the next launch")
+    check(policyBecomes(.accessory), "and no Dock icon shows")
 }

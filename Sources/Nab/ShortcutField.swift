@@ -66,7 +66,7 @@ final class ShortcutField: NSButton {
         if keys == .current || (keys.keyCode == kVK_Escape && keys.modifiers.isEmpty) {
             cancel()
         } else if !keys.isComfortable {
-            say(Note(text: "Hold ⌘ or ⌃ and one more, as in ⇧⌘X or ⌃⌥X."))
+            say(Note(text: "Hold two modifier keys, one of them ⌘ or ⌃, as in ⇧⌘X. F1 to F20 work alone."))
         } else if keys.isUsedByMacOS {
             say(Note(text: "macOS uses \(keys.label). Choose different keys."))
         } else {

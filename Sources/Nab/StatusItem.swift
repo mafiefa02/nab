@@ -1,6 +1,12 @@
 import AppKit
 
 final class StatusItem: NSObject, NSMenuDelegate {
+    /// What the user chose in Settings.
+    static var isWanted: Bool {
+        get { UserDefaults.standard.object(forKey: "menuBar") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "menuBar") }
+    }
+
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let captureItem = NSMenuItem(title: "Capture", action: #selector(capture), keyEquivalent: "")
     private let shortcutNote = NSMenuItem(title: "", action: nil, keyEquivalent: "")
@@ -36,13 +42,15 @@ final class StatusItem: NSObject, NSMenuDelegate {
         item.button?.image = Brand.menuBarIcon
     }
 
+    isolated deinit { NSStatusBar.system.removeStatusItem(item) }
+
     func confirmCopy() {
         restoreIcon?.cancel()
         item.button?.image = Brand.menuBarCopied
-        restoreIcon = Task {
+        restoreIcon = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled else { return }
-            item.button?.image = Brand.menuBarIcon
+            self?.item.button?.image = Brand.menuBarIcon
         }
     }
 
@@ -50,7 +58,7 @@ final class StatusItem: NSObject, NSMenuDelegate {
         let shortcut = Shortcut.current
         captureItem.keyEquivalent = shortcut.menuKey
         captureItem.keyEquivalentModifierMask = shortcut.modifiers
-        shortcutNote.title = "\(shortcut.label) is used by another app"
+        shortcutNote.title = "Another app uses \(shortcut.label)"
         shortcutNote.isHidden = claimShortcut()
     }
 

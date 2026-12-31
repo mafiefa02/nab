@@ -18,6 +18,7 @@ final class ScreenshotsWindow: NSObject, NSWindowDelegate {
     private var refreshing: Task<Void, Never>?
     private var midnight: Task<Void, Never>?
     private var isLoaded = false
+    private var keep = Keep.chosen
 
     private var days: [[Shot]] = []
     /// Out of sight, but only deleted for good when the window closes, so that ⌘Z can bring them back.
@@ -77,7 +78,7 @@ final class ScreenshotsWindow: NSObject, NSWindowDelegate {
             guard !Task.isCancelled else { return }
             isLoaded = true
             notice.show(trouble)
-            empty.show(keep)
+            self.keep = keep
             update(shots.filter { !removed.contains($0) }, selecting: selected)
         }
     }
@@ -129,6 +130,7 @@ final class ScreenshotsWindow: NSObject, NSWindowDelegate {
             grid.show(path)
         }
         empty.isHidden = !new.isEmpty
+        empty.show(keep, canUndo: !removed.isEmpty)
         if new.isEmpty { look(false) }
         showSelection()
     }
@@ -147,7 +149,7 @@ final class ScreenshotsWindow: NSObject, NSWindowDelegate {
         } else if selected.count > 1 {
             "\(selected.count) of \(count) selected"
         } else {
-            count == 0 ? "" : count == 1 ? "1 picture" : "\(count) pictures"
+            count == 0 ? "" : count == 1 ? "1 screenshot" : "\(count) screenshots"
         }
         if !large.isHidden { look(selected.count == 1) }
         window?.toolbar?.validateVisibleItems()
@@ -177,7 +179,7 @@ final class ScreenshotsWindow: NSObject, NSWindowDelegate {
             window?.close()
             onCopied()
         } catch {
-            Alerts.show("Could not copy the picture", error is Clipboard.WriteFailed ? "Try again." : error.localizedDescription)
+            Alerts.show("Could not copy the screenshot", error is Clipboard.WriteFailed ? "Try again." : error.localizedDescription)
             refresh()
         }
     }
@@ -187,6 +189,7 @@ final class ScreenshotsWindow: NSObject, NSWindowDelegate {
         guard !gone.isEmpty, let index = before.firstIndex(where: gone.contains) else { return NSSound.beep() }
         removed.formUnion(gone)
         window?.undoManager?.registerUndo(withTarget: self) { $0.bringBack(gone) }
+        window?.undoManager?.setActionName("Delete")
         let left = before.filter { !gone.contains($0) }
         update(left, selecting: left.isEmpty ? [] : [left[min(index, left.count - 1)]])
     }
@@ -369,10 +372,14 @@ private final class EmptyView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func show(_ keep: Keep) {
-        title.stringValue = keep == .nothing ? "Screenshots are not kept" : "No screenshots yet"
-        text.stringValue = keep == .nothing
-            ? "Open Settings (⌘,) to choose how long to keep them." : "Press \(Shortcut.current.label). What you copy shows up here."
+    func show(_ keep: Keep, canUndo: Bool) {
+        (title.stringValue, text.stringValue) = if canUndo {
+            ("No screenshots left", "Press ⌘Z to bring back what you deleted. Closing this window deletes it for good.")
+        } else if keep == .nothing {
+            ("Screenshots are not kept", "Open Settings (⌘,) to choose how long to keep them.")
+        } else {
+            ("No screenshots", "Press \(Shortcut.current.label) to take one. It shows up here once you copy it.")
+        }
     }
 }
 
@@ -402,7 +409,7 @@ private final class Notice: NSView {
     func show(_ trouble: Shelf.Trouble?) {
         isHidden = trouble == nil
         label.stringValue = switch trouble {
-        case .diskFull: "New screenshots are not being saved, because less than 1 GB is free. Copying still works."
+        case .diskFull: "New screenshots are not being saved, because less than 1 GB is free on your disk. Copying still works."
         case .failed(let reason): "The last screenshot was copied but not saved. \(reason)"
         case nil: ""
         }

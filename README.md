@@ -1,6 +1,6 @@
 # Nab
 
-A small Mac app for screenshots. Press **⇧⌘X**, pick a window, an area or the whole screen, mark it up, and press **Return** to copy it. It lives in the menu bar and keeps what you copied, so you can copy it again.
+A small Mac app for screenshots. Press **⇧⌘X**, pick a window, an area or the whole screen, mark it up, and press **Return** to copy it. It lives in the menu bar, unless you turn that off, and keeps what you copied, so you can copy it again.
 
 ## Use
 
@@ -36,7 +36,9 @@ Blur paints solid blocks over the area. Their colour comes from just outside it,
 
 ## Past screenshots
 
-Choose **Screenshots…** in the Nab menu, or open Nab again from Spotlight.
+Choose **Screenshots…** in the menu of Nab's menu bar icon, or open Nab again from Spotlight.
+
+While a window of Nab is open, Nab also has a Dock icon and its own menus. Click the icon, or open Nab again, to bring back a window that is minimized, hidden or behind others.
 
 | Key | |
 | --- | --- |
@@ -54,6 +56,10 @@ Pictures stay for a month and take up to 500 MB, and the oldest go first. In **S
 
 They are in `~/Library/Application Support/com.mafiefa.nab/Screenshots`, which only your user account can read and which Time Machine skips.
 
+## Without the menu bar icon
+
+Turn off **Show in menu bar** in **Settings** to hide the icon. The shortcut still captures. To get to Settings, open Nab again and press ⌘,.
+
 ## Build and install
 
 Needs macOS 26 or later and Xcode 26 or later. The look and the tone of voice are in [docs/brand.md](docs/brand.md).
@@ -66,10 +72,10 @@ make test
 
 ## Other apps that use ⇧⌘X
 
-Only one app can use the shortcut well. If another one has it, turn it off there or choose different keys in **Settings**. The Nab menu shows a note when macOS reports the clash, but macOS does not always do so, and then both apps react. During onboarding, Nab names the other app when its window opens too.
+Only one app can use the shortcut well. If another one has it, turn it off there or choose different keys in **Settings**. The menu of Nab's menu bar icon shows a note when macOS reports the clash, but macOS does not always do so, and then both apps react. During onboarding, Nab names the other app when its window opens too.
 
 ## Permission
 
-Nab needs **Screen Recording**. On first launch a window opens that leads you through it, up to your first copied picture. If macOS quits Nab, onboarding continues where it stopped. **Getting Started…** in the menu opens the window again. The switch itself is in System Settings, under Privacy & Security > Screen & System Audio Recording.
+Nab needs **Screen Recording**. On first launch a window opens that leads you through it, up to your first copied picture. If macOS quits Nab, onboarding continues where it stopped. **Getting Started…** in the Nab menu opens the window again. The switch itself is in System Settings, under Privacy & Security > Screen & System Audio Recording.
 
 The app is signed without a certificate, under the fixed name `com.mafiefa.nab`, so macOS keeps the permission after a rebuild; the tradeoff is that another app on this Mac that claims the same name would match it too. To sign with a certificate instead, run `make app SIGN_ID="Your Identity"`.

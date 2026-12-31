@@ -16,34 +16,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         claimShortcut: { [weak self] in self?.claimShortcut() ?? false },
         warmUp: { [weak self] in self?.controller.warmUp() },
         onSettings: { [weak self] in self?.showSettings() },
-        onClose: { [weak self] in self?.focus.giveBack() }
-    )
-    private lazy var statusItem: StatusItem = StatusItem(
-        onCapture: { [weak self] in self?.controller.toggle() },
-        onScreenshots: { [weak self] in self?.showScreenshots() },
-        onSettings: { [weak self] in self?.showSettings() },
-        onGuide: { [weak self] in self?.guide.open() },
-        claimShortcut: { [weak self] in self?.claimShortcut() ?? false }
+        onOpenChange: { [weak self] in self?.windowsChanged() }
     )
 
     private let focus = FocusReturn()
-    private var screenshots: ScreenshotsWindow?
-    private var settings: SettingsWindow?
+    private var screenshots: ScreenshotsWindow? { didSet { windowsChanged() } }
+    private var settings: SettingsWindow? { didSet { windowsChanged() } }
+    /// Nil while the user has turned it off.
+    private var statusItem: StatusItem?
     private var unfinished: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = claimShortcut()
-        _ = statusItem
+        updateStatusItem()
         controller.warmUp()
-        NSApp.mainMenu = MainMenu.make(settings: #selector(showSettings))
+        MainMenu.install(settings: #selector(showSettings), guide: #selector(openGuide))
         clearOldPictures()
         guide.startIfNeeded()
     }
 
-    /// Opening Nab again, from Spotlight or the Finder.
+    /// Opening Nab again, from Spotlight or the Finder, or a click on its Dock icon.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        if guide.isUnfinished { guide.open() } else { showScreenshots() }
+        if hasWindow {
+            sender.unhide(nil)
+            sender.activate()
+            for window in sender.windows where window.isMiniaturized { window.deminiaturize(nil) }
+        } else if guide.isUnfinished {
+            guide.open()
+        } else {
+            showScreenshots()
+        }
         return false
+    }
+
+    /// Also true while it is minimized or hidden.
+    private var hasWindow: Bool { guide.isOpen || screenshots != nil || settings != nil }
+
+    /// Nab has a Dock icon and its own menus only while it has a window.
+    private func windowsChanged() {
+        if hasWindow {
+            NSApp.setActivationPolicy(.regular)
+        } else {
+            focus.giveBack()
+            NSApp.setActivationPolicy(.accessory)
+        }
+    }
+
+    private func updateStatusItem() {
+        guard StatusItem.isWanted else { return statusItem = nil }
+        statusItem = statusItem ?? StatusItem(
+            onCapture: { [weak self] in self?.controller.toggle() },
+            onScreenshots: { [weak self] in self?.showScreenshots() },
+            onSettings: { [weak self] in self?.showSettings() },
+            onGuide: { [weak self] in self?.guide.open() },
+            claimShortcut: { [weak self] in self?.claimShortcut() ?? false }
+        )
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -58,10 +85,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func showScreenshots() {
         screenshots = screenshots ?? ScreenshotsWindow(
             shelf: shelf,
-            onCopied: { [weak self] in self?.statusItem.confirmCopy() },
+            onCopied: { [weak self] in self?.statusItem?.confirmCopy() },
             onSettings: { [weak self] in self?.showSettings() },
             onClose: { [weak self] deleting in
-                self?.focus.giveBack()
                 self?.screenshots = nil
                 self?.finishBeforeQuitting {
                     await deleting.value
@@ -72,11 +98,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         screenshots?.show()
     }
 
-    /// AppKit turns its own Hide command off for an app without a Dock icon.
+    /// The standard command can leave Nab in front, with nothing to see.
     @objc func hideNab() {
-        focus.bringBack()
+        focus.giveBack()
         NSApp.hide(nil)
     }
+
+    @objc private func openGuide() { guide.open() }
 
     @objc private func showSettings() {
         settings = settings ?? SettingsWindow(
@@ -87,10 +115,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             isShortcutTaken: { [weak self] in self?.claimShortcut() == false },
             onKeepChange: { [weak self] in self?.screenshots?.refresh() },
-            onClose: { [weak self] in
-                self?.focus.giveBack()
-                self?.settings = nil
-            }
+            onMenuBarChange: { [weak self] in
+                self?.updateStatusItem()
+                self?.guide.menuBarChanged()
+            },
+            onClose: { [weak self] in self?.settings = nil }
         )
         settings?.show()
     }
@@ -118,7 +147,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func keep(_ png: Data) {
-        statusItem.confirmCopy()
+        statusItem?.confirmCopy()
         finishBeforeQuitting { [self] in
             _ = await shelf.save(png)
             screenshots?.refresh()

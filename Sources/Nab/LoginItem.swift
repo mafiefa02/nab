@@ -20,7 +20,7 @@ enum LoginItem {
             case .needsApproval: SMAppService.openSystemSettingsLoginItems()
             }
         } catch {
-            Alerts.show("Could not change Launch at Login", error.localizedDescription)
+            Alerts.show("Could not change “Launch at login”", error.localizedDescription)
         }
     }
 }

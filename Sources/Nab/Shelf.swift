@@ -80,7 +80,7 @@ actor Shelf {
     }
 
     nonisolated struct NotAPicture: LocalizedError {
-        let errorDescription: String? = "The picture could not be read."
+        let errorDescription: String? = "The screenshot could not be read."
     }
 
     nonisolated static let spareSpace = 1_000_000_000

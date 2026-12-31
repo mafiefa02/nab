@@ -8,29 +8,36 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     )
     private let shelf: Shelf
     private let onKeepChange: () -> Void
+    private let onMenuBarChange: () -> Void
     private let onClose: () -> Void
     private var lastChoice: Task<Void, Never>?
     private var focus: NSKeyValueObservation?
 
     private let shortcut: ShortcutField
     private let keep = FormPopUp()
+    private let menuBar = FormSwitch()
     private let login = FormSwitch()
     private let shortcutRow: FormRow
     private let keepRow: FormRow
+    private let menuBarRow: FormRow
     private let loginRow: FormRow
+    private var rows: [FormRow] { [shortcutRow, keepRow, menuBarRow, loginRow] }
 
     /// `changeShortcut` tries to claim new keys. It returns nil when it worked, or why not, ready to show.
     /// `pauseShortcut(true)` gives up the current keys while the user records new ones, `false` claims them again.
     init(
         shelf: Shelf, changeShortcut: @escaping (Shortcut) -> String?, pauseShortcut: @escaping (Bool) -> Void,
-        isShortcutTaken: @escaping () -> Bool, onKeepChange: @escaping () -> Void, onClose: @escaping () -> Void
+        isShortcutTaken: @escaping () -> Bool, onKeepChange: @escaping () -> Void,
+        onMenuBarChange: @escaping () -> Void, onClose: @escaping () -> Void
     ) {
         self.shelf = shelf
         self.onKeepChange = onKeepChange
+        self.onMenuBarChange = onMenuBarChange
         self.onClose = onClose
         shortcut = ShortcutField(change: changeShortcut, pause: pauseShortcut, isTaken: isShortcutTaken)
         shortcutRow = FormRow("Capture shortcut", shortcut)
         keepRow = FormRow("Keep screenshots for", keep)
+        menuBarRow = FormRow("Show in menu bar", menuBar)
         loginRow = FormRow("Launch at login", login)
         super.init()
 
@@ -48,22 +55,26 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         keep.action = #selector(chooseKeep)
         keep.setAccessibilityLabel("Keep screenshots for")
         showKeep()
-        keepRow.show("Up to 500 MB. The oldest go first.")
-        login.controlSize = .mini
-        login.target = self
-        login.action = #selector(toggleLogin)
-        login.setAccessibilityLabel("Launch at login")
+        for (control, action, name) in [
+            (menuBar, #selector(toggleMenuBar), "Show in menu bar"), (login, #selector(toggleLogin), "Launch at login"),
+        ] {
+            control.controlSize = .mini
+            control.target = self
+            control.action = action
+            control.setAccessibilityLabel(name)
+        }
 
         window.title = "Settings"
         window.isReleasedWhenClosed = false
         window.animationBehavior = .none
         window.collectionBehavior = .moveToActiveSpace
         window.tabbingMode = .disallowed
-        window.contentView = FormRow.group([shortcutRow, keepRow, loginRow])
+        window.contentView = FormRow.group(rows)
         window.autorecalculatesKeyViewLoop = false
         window.initialFirstResponder = shortcut
         shortcut.nextKeyView = keep
-        keep.nextKeyView = login
+        keep.nextKeyView = menuBar
+        menuBar.nextKeyView = login
         login.nextKeyView = shortcut
         window.delegate = self
         focus = window.observe(\.firstResponder) { [weak self] _, _ in
@@ -100,11 +111,12 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     private func refresh() {
         shortcut.refresh()
+        showMenuBar()
         showLogin()
     }
 
     private func showFocus() {
-        for row in [shortcutRow, keepRow, loginRow] {
+        for row in rows {
             row.isFocused = window.isKeyWindow && window.firstResponder === row.control
         }
     }
@@ -123,6 +135,12 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
 
     private func showKeep() {
         keep.selectItem(at: keep.indexOfItem(withRepresentedObject: Keep.chosen))
+        showKeepNote()
+    }
+
+    private func showKeepNote() {
+        keepRow.show(Keep.chosen == .nothing ? nil : "Up to 500 MB. The oldest are deleted first.")
+        fitHeight()
     }
 
     /// One at a time, so a quick second choice cannot reach the shelf before the first.
@@ -143,6 +161,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             guard await confirm(choice, losing: count) else { return showKeep() }
         }
         Keep.chosen = choice
+        showKeepNote()
         await shelf.change(to: choice)
         onKeepChange()
     }
@@ -174,12 +193,27 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn
     }
 
+    // MARK: Show in menu bar
+
+    private func showMenuBar() {
+        let isWanted = StatusItem.isWanted
+        menuBar.state = isWanted ? .on : .off
+        menuBarRow.show(isWanted ? nil : "Nab keeps running. Open it again and press ⌘, to get back to Settings.")
+        fitHeight()
+    }
+
+    @objc private func toggleMenuBar() {
+        StatusItem.isWanted = menuBar.state == .on
+        showMenuBar()
+        onMenuBarChange()
+    }
+
     // MARK: Launch at login
 
     private func showLogin() {
         let state = LoginItem.state
         login.state = state == .on ? .on : .off
-        loginRow.show(state == .needsApproval ? "Allow Nab in System Settings, under Login Items." : nil)
+        loginRow.show(state == .needsApproval ? "Allow Nab in System Settings, under Login Items & Extensions." : nil)
         fitHeight()
     }
 

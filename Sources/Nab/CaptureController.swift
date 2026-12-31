@@ -3,7 +3,7 @@ import Carbon.HIToolbox
 import ScreenCaptureKit
 
 private struct CropFailed: LocalizedError {
-    let errorDescription: String? = "That part of the screen could not be read."
+    let errorDescription: String? = "That part of the screen could not be read. Try again."
 }
 
 final class CaptureController {
@@ -143,7 +143,7 @@ final class CaptureController {
             end()
             onCopied(png)
         } catch {
-            Alerts.show("Could not copy the picture", "Your marks are still there. Try again.")
+            Alerts.show("Could not copy the screenshot", "Your marks are still there. Try again.")
             // A display may have gone while the alert was up, which ends the session.
             guard case .editing = session else { return }
             stage.show()

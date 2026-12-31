@@ -7,28 +7,31 @@ final class StatusItem: NSObject, NSMenuDelegate {
     private let onCapture: () -> Void
     private let onScreenshots: () -> Void
     private let onSettings: () -> Void
+    private let onGuide: () -> Void
     private let claimShortcut: () -> Bool
     private var restoreIcon: Task<Void, Never>?
 
     /// `claimShortcut` returns whether the shortcut is ours. It is asked each time the menu opens.
     init(
         onCapture: @escaping () -> Void, onScreenshots: @escaping () -> Void, onSettings: @escaping () -> Void,
-        claimShortcut: @escaping () -> Bool
+        onGuide: @escaping () -> Void, claimShortcut: @escaping () -> Bool
     ) {
         self.onCapture = onCapture
         self.onScreenshots = onScreenshots
         self.onSettings = onSettings
+        self.onGuide = onGuide
         self.claimShortcut = claimShortcut
         super.init()
 
         let screenshots = NSMenuItem(title: "Screenshots…", action: #selector(openScreenshots), keyEquivalent: "")
         let settings = NSMenuItem(title: "Settings…", action: #selector(openSettings), keyEquivalent: ",")
+        let guide = NSMenuItem(title: "Getting Started…", action: #selector(openGuide), keyEquivalent: "")
         let quit = NSMenuItem(title: "Quit Nab", action: #selector(NSApplication.terminate), keyEquivalent: "q")
-        for item in [captureItem, screenshots, settings] { item.target = self }
+        for item in [captureItem, screenshots, settings, guide] { item.target = self }
 
         let menu = NSMenu()
         menu.delegate = self
-        menu.items = [captureItem, shortcutNote, .separator(), screenshots, settings, .separator(), quit]
+        menu.items = [captureItem, shortcutNote, .separator(), screenshots, settings, .separator(), guide, quit]
         item.menu = menu
         item.button?.image = Brand.menuBarIcon
     }
@@ -54,4 +57,5 @@ final class StatusItem: NSObject, NSMenuDelegate {
     @objc private func capture() { onCapture() }
     @objc private func openScreenshots() { onScreenshots() }
     @objc private func openSettings() { onSettings() }
+    @objc private func openGuide() { onGuide() }
 }

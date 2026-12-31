@@ -4,11 +4,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var hotKey: HotKey?
     private let shelf = Shelf(folder: Shelf.defaultFolder(), keep: .chosen)
 
-    private lazy var controller: CaptureController = CaptureController { [weak self] in self?.keep($0) }
+    private lazy var controller: CaptureController = CaptureController(
+        onCopied: { [weak self] in
+            self?.keep($0)
+            self?.guide.copied($0)
+        },
+        onEnded: { [weak self] in self?.guide.captureEnded() },
+        onAccessNeeded: { [weak self] in self?.guide.accessNeeded() }
+    )
+    private lazy var guide: OnboardingGuide = OnboardingGuide(
+        claimShortcut: { [weak self] in self?.claimShortcut() ?? false },
+        warmUp: { [weak self] in self?.controller.warmUp() },
+        onSettings: { [weak self] in self?.showSettings() },
+        onClose: { [weak self] in self?.focus.giveBack() }
+    )
     private lazy var statusItem: StatusItem = StatusItem(
         onCapture: { [weak self] in self?.controller.toggle() },
         onScreenshots: { [weak self] in self?.showScreenshots() },
         onSettings: { [weak self] in self?.showSettings() },
+        onGuide: { [weak self] in self?.guide.open() },
         claimShortcut: { [weak self] in self?.claimShortcut() ?? false }
     )
 
@@ -23,11 +37,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controller.warmUp()
         NSApp.mainMenu = MainMenu.make(settings: #selector(showSettings))
         clearOldPictures()
+        guide.startIfNeeded()
     }
 
     /// Opening Nab again, from Spotlight or the Finder.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
-        showScreenshots()
+        if guide.isUnfinished { guide.open() } else { showScreenshots() }
         return false
     }
 
@@ -86,11 +101,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         guard hotKey != nil else { return "Another app uses \(shortcut.label). Choose different keys." }
         Shortcut.current = shortcut
         screenshots?.refresh()
+        guide.shortcutChanged()
         return nil
     }
 
     private func register(_ shortcut: Shortcut) -> HotKey? {
-        HotKey(keyCode: shortcut.keyCode, modifiers: shortcut.carbonModifiers) { [weak self] in self?.controller.toggle() }
+        HotKey(keyCode: shortcut.keyCode, modifiers: shortcut.carbonModifiers) { [weak self] in
+            self?.guide.shortcutPressed()
+            self?.controller.toggle()
+        }
     }
 
     private func claimShortcut() -> Bool {

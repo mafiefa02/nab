@@ -23,7 +23,10 @@ struct Shortcut: Equatable {
     }
 
     /// Such as "⇧⌘X".
-    var label: String { modifierLabel + keyLabel }
+    var label: String { keys.joined() }
+
+    /// Such as "⇧", "⌘" and "X".
+    var keys: [String] { modifierLabel.map(String.init) + [keyLabel] }
 
     /// What an NSMenuItem needs to show the same keys.
     var menuKey: String {

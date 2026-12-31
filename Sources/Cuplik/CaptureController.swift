@@ -25,6 +25,7 @@ final class CaptureController {
         }
     }
     private var escape: HotKey?
+    private var layout: [DisplayShape] = []
     private let onCopied: () -> Void
 
     init(onCopied: @escaping () -> Void) {
@@ -48,7 +49,7 @@ final class CaptureController {
         case .freezing: break
         case .selecting, .capturingWindow: end()
         // The work stays. This only brings the keyboard back if another app took it.
-        case .editing(let stage, _): stage.takeKeyboard()
+        case .editing(_, let editor): editor.takeKeyboard()
         }
     }
 
@@ -57,6 +58,7 @@ final class CaptureController {
             Alerts.permissionNeeded()
             return
         }
+        layout = DisplayShape.current
         session = .freezing(Task {
             do {
                 let screen = try await ScreenFreezer.freeze()
@@ -72,6 +74,7 @@ final class CaptureController {
 
     private func select(from screen: FrozenScreen, on stage: Stage, continuing press: Press? = nil) {
         let picker = Picker(screen, on: stage, press: press) { [weak self] target in
+            stage.stopMoving()
             switch target {
             case .area(let selection, let display):
                 self?.edit(Picture(cropping: display, to: selection), of: screen, on: stage)
@@ -112,13 +115,20 @@ final class CaptureController {
     }
 
     private func copy(_ picture: Picture, marks: [Mark]) {
-        end()
+        guard case .editing(let stage, let editor) = session else { return }
+        // Hidden first, because writing a large picture takes a moment. The session ends only once it worked.
+        stage.hide()
         do {
             guard let image = Markup.render(picture, marks: marks) else { throw Clipboard.WriteFailed() }
             try Clipboard.write(image, scale: picture.scale)
+            end()
             onCopied()
         } catch {
-            Alerts.captureFailed(error)
+            Alerts.show("Could not copy the picture", "\(error.localizedDescription) Your marks are still there, so you can try again.")
+            // A display may have gone while the alert was up, which ends the session.
+            guard case .editing = session else { return }
+            stage.show()
+            editor.takeKeyboard()
         }
     }
 
@@ -134,5 +144,8 @@ final class CaptureController {
         session = .idle
     }
 
-    @objc private func screensChanged() { end() }
+    // This also fires for harmless changes, such as the Dock moving.
+    @objc private func screensChanged() {
+        if !layout.stillStands(in: DisplayShape.current) { end() }
+    }
 }

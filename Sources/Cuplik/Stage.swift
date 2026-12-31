@@ -4,14 +4,18 @@ import Carbon.HIToolbox
 /// Whoever is in charge of the frozen screen: the picker, then the editor.
 /// All points are global AppKit coordinates.
 protocol StageInput: AnyObject {
-    var cancelsOnRightClick: Bool { get }
+    /// Whether leaving would lose work. If so, right click does nothing and Escape first drops a drag.
+    var holdsWork: Bool { get }
+    /// Whether a press, by mouse or Space, is under way. Kept only here, so nothing can disagree with it.
+    var isPressed: Bool { get }
     func press(at point: CGPoint)
     func move(to point: CGPoint)
     func release(at point: CGPoint)
     func cancelPress()
     func keyDown(_ event: NSEvent)
     /// A key pressed with ⌘. There is no main menu to handle these.
-    func command(_ event: NSEvent)
+    /// Returns false to let the text field have it.
+    func command(_ event: NSEvent) -> Bool
 }
 
 /// The frozen screen: one overlay per display, sharing one stream of input.
@@ -25,19 +29,18 @@ final class Stage {
         overlays = screen.displays.map(Overlay.init)
         self.onCancel = onCancel
         keyboard = KeyboardPointer(displays: screen.displays.map(\.frame))
-        keyboard.onPress = { [weak self] in self?.input?.press(at: $0) }
         keyboard.onMove = { [weak self] in self?.pointerMoved(to: $0) }
-        keyboard.onRelease = { [weak self] in self?.input?.release(at: $0) }
+        keyboard.onSpace = { [weak self] point in
+            guard let input = self?.input else { return }
+            if input.isPressed { input.release(at: point) } else { input.press(at: point) }
+        }
         for overlay in overlays {
             overlay.view.stage = self
             overlay.orderFrontRegardless()
         }
-        takeKeyboard()
+        let pointed = overlays.map(\.frame).display(at: NSEvent.mouseLocation)
+        (overlays.first { $0.frame == pointed } ?? overlays.first)?.makeKey()
         NSCursor.crosshair.set()
-    }
-
-    func takeKeyboard() {
-        (overlays.first { NSMouseInRect(NSEvent.mouseLocation, $0.frame, false) } ?? overlays.first)?.makeKey()
     }
 
     func overlay(for display: FrozenDisplay) -> Overlay {
@@ -50,21 +53,26 @@ final class Stage {
         for overlay in overlays { overlay.view.highlight(target, dimmed: dimmed) }
     }
 
-    /// Call before keys go to a text field, which would never report a key coming up.
-    func releaseKeyboard() {
-        keyboard.stopMoving()
-        keyboard.letGo()
+    /// Call when keys start to mean something else, or a held arrow would carry on.
+    func stopMoving() { keyboard.stopMoving() }
+
+    /// Out of sight at once, with everything kept, in case it has to come back.
+    func hide() {
+        for overlay in overlays { overlay.orderOut(nil) }
+    }
+
+    func show() {
+        for overlay in overlays { overlay.orderFrontRegardless() }
     }
 
     func close() {
         input = nil
         keyboard.stopMoving()
-        for overlay in overlays { overlay.orderOut(nil) }
+        hide()
     }
 
     fileprivate func mouseDown(at point: CGPoint) {
         keyboard.mouseMoved()
-        keyboard.letGo()
         input?.press(at: point)
     }
 
@@ -76,22 +84,22 @@ final class Stage {
     fileprivate func mouseUp(at point: CGPoint) { input?.release(at: point) }
 
     private func pointerMoved(to point: CGPoint) {
-        for overlay in overlays where overlay.frame.contains(point) {
+        for overlay in overlays where overlay.frame == overlays.map(\.frame).display(at: point) {
             overlay.view.showCursor(at: point - overlay.frame.origin)
         }
         input?.move(to: point)
     }
 
     fileprivate func rightMouseDown() {
-        if input?.cancelsOnRightClick ?? true { onCancel() }
+        if input?.holdsWork != true { onCancel() }
     }
 
     fileprivate func keyDown(_ event: NSEvent) {
         if keyboard.keyDown(event) { return }
         if Int(event.keyCode) == kVK_Escape {
-            if keyboard.isPressed {
-                keyboard.letGo()
-                input?.cancelPress()
+            let isMouseDrag = NSEvent.pressedMouseButtons & 1 == 1
+            if let input, input.isPressed, input.holdsWork || !isMouseDrag {
+                input.cancelPress()
             } else {
                 onCancel()
             }
@@ -132,8 +140,7 @@ final class Overlay: NSPanel {
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.type == .keyDown, event.modifierFlags.contains(.command) else { return false }
-        view.stage?.input?.command(event)
-        return true
+        return view.stage?.input?.command(event) ?? true
     }
 }
 

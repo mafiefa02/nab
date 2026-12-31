@@ -15,7 +15,7 @@ The screen freezes when you press ⇧⌘X, so open menus and tooltips stay in th
 | Whole display | | ⇧Return |
 | Cancel | Right click | Escape |
 
-A window is captured whole, with clear corners, even when another window covers part of it.
+A window is captured whole, with clear corners, even when another window covers part of it. A window that lies across two displays is cut to the one that shows most of it.
 
 **Mark up**
 
@@ -43,6 +43,10 @@ make app      # builds build/Cuplik.app
 make install  # builds, then copies it to /Applications
 make test
 ```
+
+## Other apps that use ⇧⌘X
+
+Only one app can use the shortcut well. If another one has it, turn it off there. The Cuplik menu shows a note when macOS reports the clash, but macOS does not always do so, and then both apps react.
 
 ## Permission
 

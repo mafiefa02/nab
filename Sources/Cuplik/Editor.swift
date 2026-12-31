@@ -75,7 +75,8 @@ final class Editor: NSObject, StageInput, NSTextViewDelegate {
 
     // MARK: Pointer
 
-    let cancelsOnRightClick = false
+    let holdsWork = true
+    var isPressed: Bool { press != nil }
 
     func press(at point: CGPoint) {
         endTyping()
@@ -107,7 +108,8 @@ final class Editor: NSObject, StageInput, NSTextViewDelegate {
         case .text(let index):
             guard case .text(let string, let topLeft, let colour) = history.marks[index] else { return }
             draft = history.marks
-            draft?[index] = .text(string, topLeft: topLeft + (end - start), colour)
+            let frame = Markup.textFrame(string, topLeft: topLeft + (end - start)).reachable(in: canvas.bounds)
+            draft?[index] = .text(string, topLeft: CGPoint(x: frame.minX, y: frame.maxY), colour)
         case .reselect:
             return onReselect(press)
         case .none:
@@ -172,7 +174,9 @@ final class Editor: NSObject, StageInput, NSTextViewDelegate {
         }
     }
 
-    func command(_ event: NSEvent) {
+    func command(_ event: NSEvent) -> Bool {
+        let textKeys = [kVK_LeftArrow, kVK_RightArrow, kVK_UpArrow, kVK_DownArrow, kVK_Delete]
+        if typing != nil, textKeys.contains(Int(event.keyCode)) { return false }
         let flags = event.modifierFlags.intersection([.shift, .command, .option, .control])
         switch (event.charactersIgnoringModifiers?.lowercased(), flags) {
         case ("c", .command): finish()
@@ -185,6 +189,7 @@ final class Editor: NSObject, StageInput, NSTextViewDelegate {
         default: break
         }
         refresh()
+        return true
     }
 
     // MARK: Commands
@@ -204,8 +209,15 @@ final class Editor: NSObject, StageInput, NSTextViewDelegate {
 
     private func finish() {
         endTyping()
-        onCopy(draft ?? history.marks)
+        // What is seen is copied, so a drag that is under way counts as finished.
+        if let draft { history.commit(draft) }
+        cancelPress()
+        stage.stopMoving()
+        onCopy(history.marks)
     }
+
+    /// Takes the keyboard back. A text being typed goes on where it was.
+    func takeKeyboard() { stage.overlay(for: picture.display).makeKey() }
 
     private func refresh() {
         toolbar.show(tool, typing?.colour ?? colour)
@@ -233,7 +245,7 @@ final class Editor: NSObject, StageInput, NSTextViewDelegate {
     }
 
     private func begin(_ new: Typing) {
-        stage.releaseKeyboard()
+        stage.stopMoving()
         typing = new
         new.field.delegate = self
         new.field.onReturn = { [weak self] in self?.finish() }

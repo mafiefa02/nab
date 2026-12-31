@@ -25,10 +25,16 @@ final class Picker: StageInput {
         if press == nil { hover() } else { showArea() }
     }
 
-    let cancelsOnRightClick = true
+    let holdsWork = false
+    var isPressed: Bool { press != nil }
 
     func press(at point: CGPoint) {
-        pointer = point
+        // Without a move event first, the highlight belongs to the old place.
+        // A pointer that has not moved keeps what Tab chose.
+        if point.distance(to: pointer) >= 1 {
+            pointer = point
+            hover()
+        }
         press = Press(at: point)
     }
 
@@ -76,7 +82,7 @@ final class Picker: StageInput {
         }
     }
 
-    func command(_ event: NSEvent) {}
+    func command(_ event: NSEvent) -> Bool { true }
 
     private func hover() {
         highlight(screen.window(at: pointer))

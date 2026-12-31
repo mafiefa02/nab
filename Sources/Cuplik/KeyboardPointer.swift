@@ -41,11 +41,10 @@ nonisolated struct ArrowMotion {
 
 /// Lets the arrow keys move the real pointer and Space act as its button.
 final class KeyboardPointer {
-    var onPress: (CGPoint) -> Void = { _ in }
     var onMove: (CGPoint) -> Void = { _ in }
-    var onRelease: (CGPoint) -> Void = { _ in }
+    /// Space was pressed. Whoever holds the press decides whether this starts or ends it.
+    var onSpace: (CGPoint) -> Void = { _ in }
 
-    private(set) var isPressed = false
     private let displays: [CGRect]
     private var motion = ArrowMotion()
     private var timer: Timer?
@@ -60,7 +59,9 @@ final class KeyboardPointer {
         let flags = event.modifierFlags
         guard flags.isDisjoint(with: [.command, .option, .control]) else { return false }
         if Int(event.keyCode) == kVK_Space {
-            if !event.isARepeat, NSEvent.pressedMouseButtons == 0 { togglePress() }
+            if !event.isARepeat, NSEvent.pressedMouseButtons == 0 {
+                onSpace(target ?? NSEvent.mouseLocation)
+            }
             return true
         }
         guard let arrow = Self.arrow(event) else { return false }
@@ -83,18 +84,10 @@ final class KeyboardPointer {
     /// The real mouse took over.
     func mouseMoved() { target = nil }
 
-    func letGo() { isPressed = false }
-
     func stopMoving() {
         timer?.invalidate()
         timer = nil
         motion = ArrowMotion()
-    }
-
-    private func togglePress() {
-        let point = target ?? NSEvent.mouseLocation
-        isPressed.toggle()
-        if isPressed { onPress(point) } else { onRelease(point) }
     }
 
     private func startTimer() {
@@ -115,17 +108,13 @@ final class KeyboardPointer {
     private func move(by offset: CGPoint) {
         let from = target ?? NSEvent.mouseLocation
         let to = from + offset
-        guard let display = displays.first(where: { $0.contains(to) }) ?? nearestDisplay(to: from) else { return }
+        guard let display = displays.first(where: { $0.holds(to) }) ?? displays.display(at: from) else { return }
         let point = to.clamped(to: display)
         target = point
         warp(to: point.clamped(to: CGRect(
             x: display.minX, y: display.minY + 1, width: display.width - 1, height: display.height - 1
         )))
         onMove(point)
-    }
-
-    private func nearestDisplay(to point: CGPoint) -> CGRect? {
-        displays.min { point.distance(to: point.clamped(to: $0)) < point.distance(to: point.clamped(to: $1)) }
     }
 
     private func warp(to point: CGPoint) {

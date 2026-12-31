@@ -96,7 +96,7 @@ enum OnboardingStyle {
     static func body(_ step: Onboarding.Step, _ shortcut: Shortcut, listsKeys: Bool) -> String? {
         switch step {
         case .welcome: "macOS calls this screen recording, and asks for every screenshot app. Your pictures stay on this Mac."
-        case .waiting: "It’s under Screen & System Audio Recording. If macOS offers to quit Nab, either answer is fine."
+        case .waiting: "It’s under Screen & System Audio Recording. If Nab isn’t there, click + to add it. If macOS offers to quit Nab, either answer is fine."
         case .confirm: "If macOS says Nab wants to bypass its window picker, choose Allow. Nab has its own."
         case .card: nil
         case .taken: "Another app uses it. Turn it off there, or choose different keys for Nab."

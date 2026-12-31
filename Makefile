@@ -11,15 +11,17 @@ endif
 
 .PHONY: app install test clean
 
+# actool hands its work to a background process that keeps the folder it was first
+# started in, so it needs full paths. Otherwise the icon can end up in another checkout.
 app:
 	swift build -c release
 	rm -rf $(APP)
 	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
 	cp .build/release/Nab $(APP)/Contents/MacOS/Nab
 	cp Info.plist $(APP)/Contents/Info.plist
-	xcrun actool Brand/Nab.icon --compile $(APP)/Contents/Resources --app-icon Nab \
+	xcrun actool $(CURDIR)/Brand/Nab.icon --compile $(CURDIR)/$(APP)/Contents/Resources --app-icon Nab \
 		--platform macosx --minimum-deployment-target 26.0 \
-		--output-partial-info-plist build/icon.plist --output-format human-readable-text
+		--output-partial-info-plist $(CURDIR)/build/icon.plist --output-format human-readable-text
 	codesign --force --sign "$(SIGN_ID)" $(REQUIREMENT) $(APP)
 
 install: app

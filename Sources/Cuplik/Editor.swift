@@ -168,7 +168,7 @@ final class Editor: NSObject, StageInput, NSTextViewDelegate {
         case kVK_ANSI_3: choose(.box)
         case kVK_ANSI_4: choose(.blur)
         default:
-            if event.charactersIgnoringModifiers == "c" { nextColour() }
+            if event.charactersIgnoringModifiers?.lowercased() == "c" { nextColour() }
         }
     }
 

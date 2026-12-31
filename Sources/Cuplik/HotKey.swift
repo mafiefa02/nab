@@ -30,8 +30,9 @@ final class HotKey {
         )
         guard installed == noErr else { return nil }
 
-        // Without the exclusive option, a shortcut that is already taken still
-        // registers "successfully" and both apps react to it.
+        // Exclusive, because otherwise macOS never reports a clash. It still only
+        // reports one with an app that asked for the same. With any other app,
+        // this succeeds and both apps react.
         let registered = RegisterEventHotKey(
             UInt32(keyCode), UInt32(modifiers), EventHotKeyID(signature: 0x4350_4C4B, id: id),
             GetApplicationEventTarget(), OptionBits(kEventHotKeyExclusive), &hotKey

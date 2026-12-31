@@ -4,14 +4,18 @@ import ServiceManagement
 final class StatusItem: NSObject, NSMenuDelegate {
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLogin), keyEquivalent: "")
+    private let shortcutNote = NSMenuItem(title: "⇧⌘X is used by another app", action: nil, keyEquivalent: "")
     private let onCapture: () -> Void
+    private let claimShortcut: () -> Bool
     private var restoreIcon: Task<Void, Never>?
 
-    init(onCapture: @escaping () -> Void) {
+    /// `claimShortcut` returns whether ⇧⌘X is ours. It is asked each time the menu opens.
+    init(onCapture: @escaping () -> Void, claimShortcut: @escaping () -> Bool) {
         self.onCapture = onCapture
+        self.claimShortcut = claimShortcut
         super.init()
 
-        let capture = NSMenuItem(title: "Capture Area", action: #selector(capture), keyEquivalent: "x")
+        let capture = NSMenuItem(title: "Capture", action: #selector(capture), keyEquivalent: "x")
         capture.keyEquivalentModifierMask = [.command, .shift]
         let quit = NSMenuItem(title: "Quit Cuplik", action: #selector(NSApplication.terminate), keyEquivalent: "q")
         capture.target = self
@@ -19,14 +23,9 @@ final class StatusItem: NSObject, NSMenuDelegate {
 
         let menu = NSMenu()
         menu.delegate = self
-        menu.items = [capture, .separator(), loginItem, .separator(), quit]
+        menu.items = [capture, shortcutNote, .separator(), loginItem, .separator(), quit]
         item.menu = menu
         show(symbol: "rectangle.dashed")
-    }
-
-    func showShortcutUnavailable() {
-        let note = NSMenuItem(title: "⇧⌘X is used by another app", action: nil, keyEquivalent: "")
-        item.menu?.insertItem(note, at: 1)
     }
 
     func confirmCopy() {
@@ -40,6 +39,7 @@ final class StatusItem: NSObject, NSMenuDelegate {
     }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
+        shortcutNote.isHidden = claimShortcut()
         loginItem.state = switch SMAppService.mainApp.status {
         case .enabled: .on
         case .requiresApproval: .mixed

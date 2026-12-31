@@ -39,7 +39,7 @@ enum ScreenFreezer {
         let stack = WindowStack.onScreen(primaryHeight: NSScreen.screens.first?.frame.height ?? 0)
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
 
-        // Our own menu can still be fading out when Capture Area is chosen from it.
+        // Our own menu can still be fading out when Capture is chosen from it.
         let ownMenus = content.windows.filter {
             $0.owningApplication?.processID == getpid()
                 && $0.windowLayer == Int(CGWindowLevelForKey(.popUpMenuWindow))

@@ -37,7 +37,7 @@ final class Toolbar: NSView {
         super.init(frame: .zero)
 
         wantsLayer = true
-        layer?.backgroundColor = NSColor(srgbRed: 0.133, green: 0.133, blue: 0.145, alpha: 0.94).cgColor
+        layer?.backgroundColor = NSColor(srgbRed: 0.133, green: 0.133, blue: 0.145, alpha: 1).cgColor
         layer?.cornerRadius = 10
         layer?.borderWidth = 0.5
         layer?.borderColor = NSColor.white.withAlphaComponent(0.16).cgColor

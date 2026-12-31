@@ -1,0 +1,144 @@
+#!/bin/bash
+# Drives the real Cuplik and restores the clipboard whatever happens. See SKILL.md.
+set -u
+here="$(cd "$(dirname "$0")" && pwd)"
+repo="$(cd "$here/../../.." && pwd)"
+export CUPLIK_VERIFY_STATE="$HOME/Library/Caches/cuplik-verify"
+state="$CUPLIK_VERIFY_STATE"
+harness="$state/harness"
+app="$state/Cuplik.app"
+backup="$state/clipboard.plist"        # written by a run
+outer="$state/clipboard-proof.plist"   # written by prove-restore
+export CUPLIK_VERIFY_OUT="$repo/.build/verify/shots"
+mkdir -p "$state" && chmod 700 "$state"
+
+usage() {
+  cat <<TXT
+usage: verify [--out DIR] doctor | run [area editor windows keyboard menu] | prove-restore | recover | clean
+TXT
+  exit 64
+}
+
+build_harness() {
+  local newest
+  newest="$(ls -t "$here"/harness/*.swift | head -1)"
+  [ "$harness" -nt "$newest" ] && return
+  swiftc -O -swift-version 5 -default-isolation MainActor -suppress-warnings \
+    -o "$harness" "$here"/harness/*.swift || exit 1
+}
+
+# The shipped binary under another bundle id, so tests never touch the real app's settings.
+build_app() {
+  make -C "$repo" app > "$state/make.log" 2>&1 || { grep "error:" "$state/make.log"; exit 1; }
+  rm -rf "$app" && cp -R "$repo/build/Cuplik.app" "$app"
+  plutil -replace CFBundleIdentifier -string com.mafiefa.cuplik.verify "$app/Contents/Info.plist"
+  codesign --force --sign - "$app" 2> /dev/null || exit 1
+}
+
+# Only ever stops the copy in our own folder, never another Cuplik.
+stop_leftover_app() {
+  local pid
+  pid="$(cat "$state/app.pid" 2> /dev/null)" || return 0
+  rm -f "$state/app.pid"
+  [ "$(ps -o comm= -p "$pid" 2> /dev/null)" = "$app/Contents/MacOS/Cuplik" ] && kill "$pid"
+  return 0
+}
+
+refuse_if_backup_left() {
+  for file in "$outer" "$backup"; do
+    [ -e "$file" ] || continue
+    [ "$file" = "$outer" ] && [ -n "${CUPLIK_VERIFY_PROVING:-}" ] && continue
+    echo "REFUSED: an earlier run was killed before it could restore the clipboard."
+    echo "Run '$0 recover' to put the old clipboard back, or delete $file to keep the current one."
+    exit 2
+  done
+}
+
+run() {
+  refuse_if_backup_left
+  build_harness
+  "$harness" doctor || exit 2
+  build_app
+  defaults delete com.mafiefa.cuplik.verify > /dev/null 2>&1
+  mkdir -p "$CUPLIK_VERIFY_OUT"
+
+  "$harness" run "$@" &
+  local child=$!
+  trap 'kill -TERM $child 2> /dev/null' INT TERM HUP
+  local code
+  wait $child; code=$?
+  while kill -0 $child 2> /dev/null; do wait $child; code=$?; done
+  trap '' INT TERM HUP
+  # Reached with a backup only when the harness itself crashed or was killed.
+  if [ -e "$backup" ]; then "$harness" restore "$backup" && echo "clipboard restored after a crash"; fi
+  stop_leftover_app
+  defaults delete com.mafiefa.cuplik.verify > /dev/null 2>&1
+  trap - INT TERM HUP
+  return $code
+}
+
+# Ends runs in every way we can think of, right after Cuplik has overwritten a
+# clipboard with several items and types, and compares it before and after.
+prove_restore() {
+  refuse_if_backup_left
+  build_harness
+  "$harness" doctor || exit 2
+  local original before after failed=0
+  original="$("$harness" digest)"
+  "$harness" save "$outer" || exit 1
+  trap '"$harness" restore "$outer"; exit 130' INT TERM HUP
+  if ! "$harness" fill || ! before="$("$harness" digest)"; then "$harness" restore "$outer"; exit 1; fi
+  "$harness" describe
+  set -m
+  for how in INT TERM HUP KILL failure success; do
+    local log="$state/proof-$how.log" scenario=_hold
+    [ $how = failure ] && scenario=_broken
+    [ $how = success ] && scenario=_copy
+    : > "$log"
+    CUPLIK_VERIFY_PROVING=1 "$0" run $scenario > "$log" 2>&1 &
+    local job=$!
+    if [ $scenario = _hold ]; then
+      for _ in $(seq 1200); do
+        grep -q "CLIPBOARD OVERWRITTEN" "$log" && break
+        kill -0 $job 2> /dev/null || break
+        sleep 0.1
+      done
+      if [ $how = KILL ]; then kill -KILL "$(cat "$state/harness.pid")"; else kill -$how -- -$job; fi
+    fi
+    wait $job 2> /dev/null
+    after="$("$harness" digest)"
+    if ! grep -q "CLIPBOARD OVERWRITTEN" "$log"; then
+      echo "FAIL $how: the run never overwrote the clipboard"; tail -3 "$log"; failed=1
+    elif [ "$before" != "$after" ]; then echo "FAIL $how: clipboard differs"; failed=1
+    elif [ -e "$backup" ] || [ -e "$state/app.pid" ]; then echo "FAIL $how: left something behind"; failed=1
+    else echo "PASS $how: overwritten, then restored exactly"; fi
+  done
+  set +m
+  "$harness" restore "$outer"
+  trap - INT TERM HUP
+  if [ "$("$harness" digest)" = "$original" ]; then echo "PASS your own clipboard is back"; else echo "FAIL your own clipboard differs"; failed=1; fi
+  return $failed
+}
+
+recover() {
+  build_harness
+  stop_leftover_app
+  if [ -e "$outer" ]; then "$harness" restore "$outer" && rm -f "$backup" && echo "restored"
+  elif [ -e "$backup" ]; then "$harness" restore "$backup" && echo "restored"
+  else echo "nothing to recover"; fi
+}
+
+if [ "${1:-}" = --out ]; then
+  [ $# -ge 2 ] || usage
+  mkdir -p "$2" && CUPLIK_VERIFY_OUT="$(cd "$2" && pwd)"
+  shift 2
+fi
+command="${1:-}"; [ $# -gt 0 ] && shift
+case "$command" in
+  doctor) build_harness; "$harness" doctor ;;
+  run) run "$@" ;;
+  prove-restore) prove_restore ;;
+  recover) recover ;;
+  clean) refuse_if_backup_left; stop_leftover_app; rm -rf "$state" ;;
+  *) usage ;;
+esac

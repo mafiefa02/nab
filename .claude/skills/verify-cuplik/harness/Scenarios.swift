@@ -1,0 +1,499 @@
+import AppKit
+import Carbon.HIToolbox
+
+struct Scenario {
+    /// Hides the menu bar and the Dock as well.
+    var covered = true
+    var launches = true
+    let body: () async throws -> Void
+}
+
+let publicScenarios = ["area", "editor", "windows", "keyboard", "menu"]
+let scenarios: [String: Scenario] = [
+    "area": Scenario(body: area),
+    "editor": Scenario(body: editor),
+    "windows": Scenario(covered: false, body: windows),
+    "keyboard": Scenario(body: keyboard),
+    "menu": Scenario(covered: false, launches: false, body: menu),
+    // For prove-restore only.
+    "_copy": Scenario(body: overwriteClipboard),
+    "_broken": Scenario { try await overwriteClipboard(); throw Abort("broken on purpose") },
+    "_hold": Scenario { try await overwriteClipboard(); pump(30) },
+]
+
+func overwriteClipboard() async throws {
+    try open()
+    try drag(selection)
+    let image = try copied { try key(kVK_Return) }
+    if image != nil { print("CLIPBOARD OVERWRITTEN") }
+}
+
+/// Where most scenarios select, in top-left points, and room around it for the toolbar.
+let selection = CGRect(x: 360, y: 200, width: 600, height: 400)
+let around = CGRect(x: 320, y: 170, width: 680, height: 500)
+
+func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
+
+func setDark(_ dark: Bool) {
+    for window in [floorWindow, coverWindow] { (window.contentView as? Pattern)?.dark = dark }
+    pump(0.2)
+}
+
+func area() async throws {
+    let reference = try await grab()
+    try move(300, 300)
+    note("⇧⌘X to overlay: \(try open()) ms the first time")
+    check(overlays() == 1, "one overlay")
+    try move(310, 310)
+    check(NSCursor.currentSystem?.hotSpot == NSCursor.crosshair.hotSpot
+        && NSCursor.currentSystem?.image.size == NSCursor.crosshair.image.size, "the pointer is a crosshair")
+
+    let part = CGRect(x: 300, y: 200, width: 540, height: 354.5), before = pasteboard.changeCount
+    try drag(part, release: false)
+    try await save("area-dragging", CGRect(x: 260, y: 170, width: 700, height: 430))
+    try mouse(.leftMouseUp, at(part.maxX, part.maxY))
+    pump(0.1)
+    check(overlays() == 1 && pasteboard.changeCount == before, "letting go opens the editor and copies nothing")
+    let image = try copied { try key(kVK_Return) }
+    closes("Return closes")
+    check(difference(image, reference.cropping(to: pixels(part))) == 0, "the copy is exactly what was on screen, \(image?.width ?? 0)x\(image?.height ?? 0)")
+    check(NSImage(pasteboard: pasteboard)?.size == part.size, "it pastes at its natural size")
+    check(image?.colorSpace == CGDisplayCopyColorSpace(CGMainDisplayID()) || image?.colorSpace?.name == reference.colorSpace?.name, "it keeps the display's colour profile")
+    check(pasteboard.data(forType: .tiff) != nil, "apps that want TIFF get it")
+
+    let count = pasteboard.changeCount
+    var times: [Int] = []
+    for _ in 0..<5 {
+        times.append(try open())
+        try key(kVK_Escape)
+        closes("Escape cancels")
+        pump(0.05)
+    }
+    note("⇧⌘X to overlay: \(times) ms")
+    try key(kVK_ANSI_X, shortcut)
+    usleep(25000)
+    try key(kVK_Escape)
+    pump(0.5)
+    check(overlays() == 0, "Escape while freezing leaves no overlay")
+    try key(kVK_ANSI_X, shortcut, times: 1)
+    try key(kVK_ANSI_X, shortcut, times: 1)
+    pump(0.5)
+    check(overlays() == 1, "a quick double press opens one overlay")
+    try key(kVK_ANSI_X, shortcut)
+    closes("⇧⌘X while picking cancels")
+    try open()
+    try rightClick(400, 400)
+    closes("right click cancels")
+    check(pasteboard.changeCount == count, "cancelling never touched the clipboard")
+
+    try open()
+    try drag(at(W - 140, H - 100), at(W - 0.1, H - 0.1))
+    let corner = try copied { try key(kVK_Return) }
+    check(corner?.width == Int(140 * S) && corner?.height == Int(100 * S), "a drag into the corner reaches the last pixel")
+}
+
+func editor() async throws {
+    var reference = try await grab()
+    try open()
+    try drag(selection)
+    try await save("editor-empty", around)
+    let plain = try copied { try key(kVK_Return) }
+    check(difference(plain, reference.cropping(to: pixels(selection))) == 0, "Return right after the drag copies the plain picture")
+
+    for dark in [false, true] {
+        let name = dark ? "dark" : "light"
+        setDark(dark)
+        reference = try await grab()
+        try open()
+        try drag(selection)
+        try key(kVK_ANSI_1)
+        try click(400, 240)
+        try type("Best day")
+        try key(kVK_Return, .maskShift)
+        try type("so far")
+        pump(0.3)
+        try await save("editor-typing-\(name)", around)
+        try key(kVK_Escape)
+        pump(0.05)
+        check(overlays() == 1, "\(name): Escape only ends typing")
+        try key(kVK_ANSI_2)
+        try drag(at(620, 280), at(760, 340))
+        try key(kVK_ANSI_C, .maskAlphaShift) // Caps Lock
+        try key(kVK_ANSI_3)
+        try drag(at(560, 400), at(700, 480))
+        try key(kVK_ANSI_C)
+        try key(kVK_ANSI_1)
+        try click(740, 420)
+        try type("White note")
+        try key(kVK_Escape)
+        try key(kVK_ANSI_C)
+        try click(740, 460)
+        try type("Black note")
+        try key(kVK_Escape)
+        try key(kVK_ANSI_C)
+        try key(kVK_ANSI_4)
+        try drag(at(380, 505), at(560, 540))
+        try drag(at(780, 220), at(940, 380))
+        try move(1000, 700)
+        pump(0.1)
+        let seen = try await grab()
+        try await save("editor-marks-\(name)", around)
+
+        // The strip of toolbar above its buttons has one colour only if nothing shows through.
+        let strip = seen.cropping(to: pixels(CGRect(x: selection.midX - 120, y: selection.maxY + 12, width: 240, height: 1)))!
+        let row = bytes(strip)
+        check(stride(from: 0, to: row.count, by: 4).allSatisfy { p in (0..<3).allSatisfy { row[p + $0] == row[$0] } }, "\(name): the toolbar is opaque")
+
+        let image = try copied { try key(kVK_ANSI_C, .maskCommand) }
+        closes("\(name): ⌘C closes")
+        check(difference(image, seen.cropping(to: pixels(selection)), tolerance: 2) == 0, "\(name): the copy is exactly what was seen, marks included")
+        let boxEdge = image?.cropping(to: CGRect(x: 230 * S, y: 199.5 * S, width: 60 * S, height: 1))
+        check(boxEdge.map { share(of: NSColor(srgbRed: 1, green: 0.84, blue: 0.04, alpha: 1), in: $0) } ?? 0 > 0.9, "\(name): C changes the colour with Caps Lock on")
+        saveCopy("copied-marks-\(name)", image, of: selection, reference: reference)
+    }
+    setDark(false)
+    reference = try await grab()
+
+    try open()
+    try drag(selection)
+    try key(kVK_ANSI_3)
+    try drag(at(400, 300), at(500, 400))
+    let one = try await grab().cropping(to: pixels(selection))
+    try drag(at(600, 300), at(700, 400))
+    try key(kVK_ANSI_Z, .maskCommand)
+    pump(0.1)
+    check(difference(one, try await grab().cropping(to: pixels(selection)), tolerance: 2) == 0, "⌘Z removes the last mark")
+    try key(kVK_ANSI_Z, shortcut)
+    pump(0.1)
+    check(difference(one, try await grab().cropping(to: pixels(selection)), tolerance: 2) > 100, "⇧⌘Z brings it back")
+    try drag(at(100, 100), at(200, 180))
+    try key(kVK_ANSI_X, shortcut)
+    try rightClick(500, 500)
+    check(overlays() == 1, "with marks, a drag outside, ⇧⌘X and right click are ignored")
+    let count = pasteboard.changeCount
+    try key(kVK_Escape)
+    closes("Escape closes")
+    check(pasteboard.changeCount == count, "and leaves the clipboard alone")
+
+    try open()
+    try drag(selection)
+    try drag(at(100, 100), at(200, 180))
+    let again = try copied { try key(kVK_Return) }
+    check(again?.width == Int(100 * S) && again?.height == Int(80 * S), "without marks, a drag outside picks a new area")
+
+    try open()
+    try drag(selection)
+    try key(kVK_ANSI_1)
+    try click(450, 300)
+    try type("Move me")
+    try key(kVK_Escape)
+    try drag(at(470, 300), at(670, 420))
+    try click(690, 420)
+    try type("!")
+    let moved = try copied { try key(kVK_ANSI_KeypadEnter) }
+    closes("keypad Enter copies while typing")
+    saveCopy("copied-moved-text", moved, of: selection, reference: reference)
+
+    try open()
+    try drag(selection)
+    try click(400, 240)
+    try type("caf")
+    try key(kVK_ANSI_E, .maskAlternate)
+    pump(0.1)
+    let typed = pasteboard.changeCount
+    try key(kVK_Return)
+    pump(0.2)
+    check(overlays() == 1 && pasteboard.changeCount == typed, "Return first settles a half-typed accent")
+    try key(kVK_Escape)
+    try key(kVK_Escape)
+    closes("then Escape twice closes")
+
+    let bottom = CGRect(x: 500, y: H - 200, width: 400, height: 195)
+    for (name, target, shown) in [
+        ("bottom-edge", bottom, CGRect(x: 460, y: H - 270, width: 480, height: 270)),
+        ("tiny", CGRect(x: 700, y: 400, width: 6, height: 5), CGRect(x: 520, y: 370, width: 366, height: 110)),
+        ("full-screen", CGRect(x: 0, y: 0, width: W - 0.1, height: H - 0.1), CGRect(x: W / 2 - 240, y: H - 90, width: 480, height: 90)),
+        ("corner", CGRect(x: W - 60, y: H - 50, width: 59.9, height: 49.9), CGRect(x: W - 340, y: H - 130, width: 340, height: 130)),
+    ] {
+        try open()
+        try drag(target)
+        try await save("toolbar-\(name)", shown)
+        try key(kVK_Escape)
+        closes("toolbar at \(name)")
+    }
+}
+
+func windows() async throws {
+    let back = testWindow("Back", NSRect(x: 420, y: H - 570, width: 420, height: 300), .systemGreen)
+    let front = testWindow("Front", NSRect(x: 620, y: H - 670, width: 420, height: 300), .systemBlue)
+    defer { back.orderOut(nil); front.orderOut(nil) }
+    pump(0.3)
+    let b = frame(back), f = frame(front), region = CGRect(x: 380, y: 200, width: 700, height: 500)
+    let reference = try await grab()
+
+    try move(f.midX, f.midY)
+    try open()
+    try await save("window-hover", region)
+    let count = pasteboard.changeCount
+    try click(f.midX, f.midY)
+    pump(0.3)
+    check(overlays() == 1 && pasteboard.changeCount == count, "a click opens the editor and copies nothing")
+    let clicked = try copied { try key(kVK_Return) }
+    let inner = CGRect(x: 20, y: 40, width: f.width - 40, height: f.height - 70)
+    check(difference(clicked?.cropping(to: pixels(inner)), reference.cropping(to: pixels(inner.offsetBy(dx: f.minX, dy: f.minY)))) == 0, "the clicked window matches the screen")
+    saveCopy("copied-window-front", clicked, of: front)
+
+    try open()
+    try key(kVK_Tab)
+    pump(0.05)
+    try await save("window-tab-to-covered", region)
+    let beforePick = pasteboard.changeCount
+    try key(kVK_Return)
+    pump(0.35)
+    check(overlays() == 1 && pasteboard.changeCount == beforePick, "Return on a window opens the editor and copies nothing")
+    try key(kVK_ANSI_4)
+    try drag(at(b.minX + 1, b.minY + 1), at(b.minX + 120, b.minY + 60))
+    try key(kVK_ANSI_2)
+    try drag(at(b.minX + 60, b.maxY - 60), at(b.maxX - 80, b.midY))
+    try move(390, 690)
+    pump(0.1)
+    try await save("window-editor", region)
+    let covered = try copied { try key(kVK_Return) }
+    if let covered {
+        check(alpha(covered, 0, 0) == 0 && alpha(covered, covered.width - 1, covered.height - 1) == 0, "corners stay clear, also under a blur")
+    }
+    saveCopy("copied-window-covered", covered, of: back)
+
+    try move(W / 2, 5)
+    try open()
+    try click(W / 2, 5)
+    let nothing = pasteboard.changeCount
+    try key(kVK_Return)
+    pump(0.3)
+    check(pasteboard.changeCount == nothing && overlays() == 1, "over the menu bar, click and Return pick nothing")
+    try key(kVK_Escape)
+    closes("Escape cancels")
+
+    // Shows the menu bar, so it is compared in memory and never saved.
+    try open()
+    try key(kVK_Return, .maskShift)
+    pump(0.2)
+    let whole = try copied { try key(kVK_Return) }
+    check(whole?.width == Int(W * S) && whole?.height == Int(H * S), "⇧Return picks the whole display")
+    check(difference(whole?.cropping(to: pixels(region)), reference.cropping(to: pixels(region))) == 0, "and it matches the screen")
+
+    let sheet = NSPanel(contentRect: NSRect(x: 0, y: 0, width: 260, height: 120), styleMask: .titled, backing: .buffered, defer: false)
+    let fill = Fill()
+    fill.color = .systemOrange
+    sheet.contentView = fill
+    front.beginSheet(sheet, completionHandler: nil)
+    pump(0.6)
+    try open()
+    try click(f.minX + 10, f.maxY - 10)
+    pump(0.35)
+    let withSheet = try copied { try key(kVK_Return) }
+    check(withSheet.map { share(of: .systemOrange, in: $0) } ?? 0 > 0.1, "a sheet comes with its window")
+    front.endSheet(sheet)
+    pump(0.4)
+
+    front.setFrameOrigin(NSPoint(x: W - 140, y: front.frame.minY))
+    pump(0.2)
+    try move(W - 60, f.midY)
+    try open()
+    try key(kVK_Return)
+    pump(0.35)
+    let edge = try copied { try key(kVK_Return) }
+    check(edge?.width == Int(140 * S) && edge?.height == Int(f.height * S), "a window past the edge is clipped to the display")
+
+    // Hiding a window is not enough: macOS can still capture it. It has to be destroyed.
+    front.setFrameOrigin(NSPoint(x: f.minX, y: H - f.maxY))
+    var doomed: NSWindow? = testWindow("Doomed", NSRect(x: 700, y: H - 600, width: 300, height: 200), .systemPurple)
+    let id = CGWindowID(doomed!.windowNumber), d = frame(doomed!)
+    pump(0.3)
+    try move(d.midX, d.midY)
+    let beforeClosing = try await grab()
+    try open()
+    autoreleasepool {
+        doomed?.close()
+        doomed = nil
+    }
+    let destroyed = waitUntil(2) { (CGWindowListCopyWindowInfo([.optionIncludingWindow], id) as? [Any] ?? []).isEmpty }
+    check(destroyed != nil, "the test window is destroyed")
+    try key(kVK_Return)
+    pump(0.4)
+    let gone = try copied { try key(kVK_Return) }
+    check(difference(gone, beforeClosing.cropping(to: pixels(d))) == 0, "a window that has closed is cut from the still")
+
+    try move(f.midX, f.maxY - 20)
+    try open()
+    try key(kVK_Return)
+    try key(kVK_Escape)
+    pump(0.4)
+    check(overlays() == 0, "Escape during the window capture leaves no overlay")
+}
+
+func keyboard() async throws {
+    let reference = try await grab()
+    try move(400, 300)
+    try open()
+    try key(kVK_RightArrow)
+    pump(0.05)
+    check(pointer() == at(401, 300), "an arrow moves 1 pt")
+    try key(kVK_DownArrow, .maskShift)
+    pump(0.05)
+    check(pointer() == at(401, 350), "⇧ with an arrow moves 50 pt")
+    try key(kVK_UpArrow, .maskShift)
+    pump(0.05)
+
+    try key(kVK_Space)
+    try key(kVK_RightArrow, .maskShift, times: 8)
+    try key(kVK_DownArrow, .maskShift, times: 6)
+    try key(kVK_Escape)
+    pump(0.1)
+    check(overlays() == 1, "Escape drops only the keyboard drag")
+    try key(kVK_LeftArrow, .maskShift, times: 8)
+    try key(kVK_UpArrow, .maskShift, times: 6)
+    try key(kVK_Space)
+    try key(kVK_RightArrow, .maskShift, times: 8)
+    try key(kVK_DownArrow, .maskShift, times: 6)
+    let part = CGRect(x: 401, y: 300, width: 400, height: 300), shown = CGRect(x: 370, y: 270, width: 500, height: 400)
+    try await save("keyboard-area", shown)
+    try key(kVK_Space)
+    pump(0.15)
+
+    try key(kVK_ANSI_3)
+    try key(kVK_LeftArrow, .maskShift, times: 2)
+    try key(kVK_UpArrow, .maskShift, times: 2)
+    try key(kVK_Space)
+    try key(kVK_LeftArrow, .maskShift, times: 3)
+    try key(kVK_UpArrow, .maskShift, times: 2)
+    try key(kVK_Space)
+    try key(kVK_ANSI_1)
+    try key(kVK_LeftArrow, .maskShift, times: 2)
+    try key(kVK_Space)
+    try type("Keys only 3")
+    try key(kVK_Escape)
+    try key(kVK_RightArrow)
+    try key(kVK_Space)
+    try key(kVK_UpArrow, .maskShift)
+    try key(kVK_Space)
+    pump(0.2)
+    let seen = try await grab()
+    try await save("keyboard-editor", shown)
+    let image = try copied { try key(kVK_Return) }
+    check(difference(image, seen.cropping(to: pixels(part)), tolerance: 2) == 0, "area, box and text by keys alone, copied as seen")
+    check(difference(image, reference.cropping(to: pixels(part)), tolerance: 2) > 500, "and the marks are in it")
+    saveCopy("copied-keyboard", image, of: part, reference: reference)
+
+    try move(2, 2)
+    try open()
+    let start = Date()
+    try keyDown(kVK_RightArrow)
+    _ = waitUntil(4) { pointer().x >= W - 3 }
+    let seconds = Date().timeIntervalSince(start)
+    keyUp(kVK_RightArrow)
+    pump(0.1)
+    let stopped = pointer()
+    pump(0.2)
+    check(abs(seconds - 1.5) < 0.3, String(format: "a held arrow crosses the screen in %.2f s", seconds))
+    check(pointer() == stopped, "and stops when let go")
+    try move(300, 300)
+    try keyDown(kVK_RightArrow)
+    try keyDown(kVK_DownArrow)
+    pump(0.6)
+    keyUp(kVK_RightArrow)
+    keyUp(kVK_DownArrow)
+    pump(0.05)
+    check(pointer().x > 330 && pointer().y > 330, "two arrows move diagonally")
+
+    try move(W - 50, H - 50)
+    try key(kVK_Space)
+    try key(kVK_RightArrow, .maskShift, times: 2)
+    try key(kVK_DownArrow, .maskShift, times: 2)
+    try key(kVK_Space)
+    pump(0.15)
+    try move(W - 50, H - 82) // the toolbar's Copy button, above this selection
+    let corner = try copied { try key(kVK_Space) }
+    check(corner?.width == Int(50 * S) && corner?.height == Int(50 * S), "arrows reach the last pixel, and Space presses Copy")
+
+    try open()
+    try drag(selection)
+    try move(618, 627)
+    try move(620, 629)
+    pump(0.2)
+    try await save("toolbar-hint", CGRect(x: 500, y: 590, width: 350, height: 110))
+    try key(kVK_Escape)
+    closes("Escape closes")
+}
+
+func menu() async throws {
+    func value(_ element: AXUIElement, _ name: String) -> AnyObject? {
+        var result: CFTypeRef?
+        AXUIElementCopyAttributeValue(element, name as CFString, &result)
+        return result
+    }
+    func children(_ element: AXUIElement) -> [AXUIElement] { value(element, "AXChildren") as? [AXUIElement] ?? [] }
+    func press(_ element: AXUIElement) { DispatchQueue.global().async { AXUIElementPerformAction(element, kAXPressAction as CFString) } }
+
+    // Take the shortcut before Cuplik starts, as another app would.
+    var taken: EventHotKeyRef?
+    RegisterEventHotKey(
+        UInt32(kVK_ANSI_X), UInt32(cmdKey | shiftKey), EventHotKeyID(signature: 0x5646_5259, id: 2),
+        GetApplicationEventTarget(), OptionBits(kEventHotKeyExclusive), &taken
+    )
+    defer { if let taken { UnregisterEventHotKey(taken) } }
+    try launchApp()
+
+    let process = AXUIElementCreateApplication(app!.processIdentifier)
+    guard let bar = value(process, "AXExtrasMenuBar"), let item = children(bar as! AXUIElement).first else {
+        throw Abort("Cuplik has no menu bar item")
+    }
+    func titles() -> [String] { children(item).first.map(children)?.compactMap { value($0, "AXTitle") as? String }.filter { !$0.isEmpty } ?? [] }
+    func openMenu() -> [String] {
+        press(item)
+        _ = waitUntil(2) { !titles().isEmpty }
+        pump(0.2)
+        return titles()
+    }
+    func closeMenu() throws { try key(kVK_Escape); pump(0.3); leakedKeys = 0 }
+
+    let clash = "⇧⌘X is used by another app"
+    check(openMenu() == ["Capture", clash, "Launch at Login", "Quit Cuplik"], "the menu says the shortcut is taken")
+    try closeMenu()
+    if let reference = taken { UnregisterEventHotKey(reference) }
+    taken = nil
+    check(openMenu() == ["Capture", "Launch at Login", "Quit Cuplik"], "opening the menu claims a freed shortcut and drops the note")
+    try closeMenu()
+    try open()
+    try key(kVK_Escape)
+    closes("and ⇧⌘X works without a relaunch")
+
+    _ = openMenu()
+    if let capture = children(item).first.map(children)?.first { press(capture) }
+    check(waitUntil(2) { overlays() == 1 } != nil, "Capture in the menu opens the overlay")
+    pump(0.1)
+
+    // The icon is compared in memory only, because the menu bar is the operator's.
+    var origin = CGPoint.zero, size = CGSize.zero
+    if let position = value(item, "AXPosition"), let extent = value(item, "AXSize") {
+        AXValueGetValue(position as! AXValue, .cgPoint, &origin)
+        AXValueGetValue(extent as! AXValue, .cgSize, &size)
+    }
+    let icon = CGRect(origin: origin, size: size)
+    try key(kVK_Escape)
+    pump(0.3)
+    let idle = try await grab().cropping(to: pixels(icon))
+    try open()
+    try drag(selection)
+    _ = try copied { try key(kVK_Return) }
+    pump(0.2)
+    let confirming = try await grab().cropping(to: pixels(icon))
+    pump(1.3)
+    let after = try await grab().cropping(to: pixels(icon))
+    if screen.frame.contains(icon), size.width > 0 {
+        check(difference(idle, confirming, tolerance: 40) > 20, "the icon changes after copying")
+        check(difference(idle, after, tolerance: 40) == 0, "and changes back about a second later")
+    } else {
+        note("SKIPPED the icon check: the menu bar has no room to show Cuplik's icon")
+    }
+}

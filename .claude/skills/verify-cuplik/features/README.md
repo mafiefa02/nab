@@ -1,0 +1,11 @@
+# Cuplik feature map
+
+| Feature | Scenario |
+| --- | --- |
+| [Pick an area](area.md) | `area` |
+| [Pick a window or the display](windows.md) | `windows` |
+| [Mark up and copy](editor.md) | `editor` |
+| [Keyboard only](keyboard.md) | `keyboard` |
+| [Menu bar item](menu.md) | `menu` |
+
+Every scenario starts a fresh Cuplik over our own backdrop and needs `verify doctor` to pass. Each one also checks that Cuplik is still running, that no key reached the app in front, and that the app in front never changed.

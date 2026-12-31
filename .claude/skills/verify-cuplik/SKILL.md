@@ -1,0 +1,69 @@
+---
+name: verify-cuplik
+description: Drives the real Cuplik app (macOS menu bar screenshot tool) with real keys and mouse, and checks the clipboard pixel by pixel. Use after changing anything in Sources/Cuplik, or when asked to verify, test or screenshot Cuplik.
+---
+
+# Verify Cuplik
+
+One command builds the app, drives it and cleans up. Paths are relative to the repo root.
+
+```
+.claude/skills/verify-cuplik/verify run                  # all five scenarios, about a minute
+.claude/skills/verify-cuplik/verify run editor keyboard  # some of them
+.claude/skills/verify-cuplik/verify --out DIR run        # screenshots go to DIR
+```
+
+**It takes over the screen, mouse and keyboard while it runs.** Tell the user before you start. It waits until the Mac has been idle for two seconds, and gives up after two minutes.
+
+## Launch
+
+`run` builds with `make app`, copies the bundle to `~/Library/Caches/cuplik-verify`, gives the copy the bundle id `com.mafiefa.cuplik.verify`, and starts its inner binary. The code is the shipped code. The other id keeps tests away from the user's settings. Started this way, the app inherits the terminal's Screen Recording permission.
+
+Exit codes: 0 all passed, 1 a check failed, 2 refused to run, 130 interrupted.
+
+## Doctor
+
+```
+.claude/skills/verify-cuplik/verify doctor
+```
+
+Never touches the clipboard or the screen. It refuses when another Cuplik or Vorssaint is running, ⇧⌘X is taken, a permission is missing, or there is not exactly one display of at least 1280x800 pt. Do not work around a refusal. Never quit the user's apps for them. Ask.
+
+## Drive
+
+Scenarios are in `harness/Scenarios.swift`, helpers in `harness/Support.swift`. Use the helpers, because they carry the safety rules:
+
+- `open()` presses ⇧⌘X and waits for the overlay. `copied { }` returns the picture an action puts on the clipboard.
+- `key`, `type`, `click`, `drag` send real events, and only while the harness is the app in front. If another app comes to the front, the run stops.
+- `save` and `saveCopy` are the only ways to write a picture. They refuse if any window that is not ours is in it. Never write a picture another way.
+
+To add a check, extend a scenario and its file in `features/`.
+
+## Evidence
+
+Screenshots land in `.build/verify/shots`, or in `--out`. `make clean` deletes the default folder. The printed PASS and FAIL lines are the main proof: each copy is compared with what was on screen. Look at the screenshots too, because a check cannot tell whether something looks right.
+
+A line saying a picture was "not saved" counts as a failure. The line names the window that was in the way. If it was something passing, such as a notification, run that scenario again.
+
+## Cleanup
+
+The run saves the whole clipboard to a file before it touches it. It puts it back after success, failure, Ctrl-C, TERM, HUP or a crash, then checks that it matches. It stops only the Cuplik it started.
+
+```
+.claude/skills/verify-cuplik/verify prove-restore  # ends runs in six ways and compares the clipboard
+.claude/skills/verify-cuplik/verify recover        # if everything was killed at once and the backup is still there
+.claude/skills/verify-cuplik/verify clean          # deletes the cache folder, keeps the screenshots
+```
+
+Run `prove-restore` after changing `verify`, `Clipboard.swift` or `finish` in `main.swift`.
+
+## Not covered
+
+- Permission prompts, Launch at Login, and the app started from Finder or `/Applications`
+- More than one display, full-screen apps, other Spaces
+- Input methods such as Japanese. Only an accent key is tested, on a layout where ⌥E is one
+- Another app that takes ⇧⌘X without asking for exclusive use. macOS does not report it, so only Vorssaint is checked by name
+
+A clipboard manager such as Raycast may list the test pictures in its history.
+
+See [features/README.md](features/README.md) for what each scenario proves.

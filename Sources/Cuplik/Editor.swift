@@ -13,7 +13,6 @@ final class Editor: NSObject, StageInput, NSTextViewDelegate {
 
     private enum Action {
         case draw(Tool)
-        case placeText
         case text(index: Int)
         case reselect
         case none
@@ -25,6 +24,7 @@ final class Editor: NSObject, StageInput, NSTextViewDelegate {
     private let onCopy: ([Mark]) -> Void
     private let onReselect: (Press) -> Void
     private lazy var toolbar = Toolbar(
+        scale: picture.scale,
         onTool: { [weak self] in self?.choose($0) },
         onColour: { [weak self] in self?.nextColour() },
         onCopy: { [weak self] in self?.finish() }
@@ -80,6 +80,8 @@ final class Editor: NSObject, StageInput, NSTextViewDelegate {
     func press(at point: CGPoint) {
         endTyping()
         let local = local(point)
+        // The mouse reaches the toolbar directly. This is Space with the pointer over it.
+        if toolbar.press(at: point - picture.display.frame.origin) { return }
         press = Press(at: point)
         if !canvas.bounds.contains(local) {
             action = history.marks.isEmpty ? .reselect : .none
@@ -88,7 +90,9 @@ final class Editor: NSObject, StageInput, NSTextViewDelegate {
         } else if let index = textIndex(at: local) {
             action = .text(index: index)
         } else {
-            action = .placeText
+            // At once rather than on release, so a single Space is enough to start typing.
+            press = nil
+            beginTyping(at: local)
         }
     }
 
@@ -106,7 +110,7 @@ final class Editor: NSObject, StageInput, NSTextViewDelegate {
             draft?[index] = .text(string, topLeft: topLeft + (end - start), colour)
         case .reselect:
             return onReselect(press)
-        case .placeText, .none:
+        case .none:
             break
         }
         refresh()
@@ -120,13 +124,15 @@ final class Editor: NSObject, StageInput, NSTextViewDelegate {
         if let draft {
             history.commit(draft)
             self.draft = nil
-        } else {
-            switch action {
-            case .placeText: beginTyping(at: local(point).clamped(to: canvas.bounds))
-            case .text(let index) where !press.isDrag: beginTyping(editing: index)
-            default: break
-            }
+        } else if case .text(let index) = action, !press.isDrag {
+            beginTyping(editing: index)
         }
+        refresh()
+    }
+
+    func cancelPress() {
+        press = nil
+        draft = nil
         refresh()
     }
 
@@ -227,12 +233,14 @@ final class Editor: NSObject, StageInput, NSTextViewDelegate {
     }
 
     private func begin(_ new: Typing) {
+        stage.releaseKeyboard()
         typing = new
         new.field.delegate = self
         new.field.onReturn = { [weak self] in self?.finish() }
         new.field.onEscape = { [weak self] in self?.endTyping() }
         canvas.addSubview(new.field)
         new.field.window?.makeFirstResponder(new.field)
+        refresh()
     }
 
     private func endTyping() {

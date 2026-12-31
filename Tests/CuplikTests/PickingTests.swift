@@ -40,4 +40,20 @@ struct PickingTests {
         press.move(to: CGPoint(x: 10, y: 10))
         #expect(press.isDrag)
     }
+
+    @Test func heldArrowsCrossTheScreenInAboutASecondAndAHalf() {
+        var motion = ArrowMotion()
+        motion.press(.right)
+        motion.press(.up)
+        var travelled = CGPoint.zero
+        for _ in 0..<6 { travelled = travelled + motion.advance(by: 1 / 60) }
+        #expect(travelled == .zero)
+        var seconds = 0.1
+        while travelled.x < 1440 {
+            travelled = travelled + motion.advance(by: 1 / 60)
+            seconds += 1 / 60
+        }
+        #expect(abs(seconds - 1.5) < 0.1)
+        #expect(travelled.x == travelled.y)
+    }
 }

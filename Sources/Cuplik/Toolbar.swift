@@ -26,9 +26,12 @@ nonisolated enum ToolbarPlacement {
 final class Toolbar: NSView {
     private var tools: [Tool: ToolbarButton] = [:]
     private let colourButton: ToolbarButton
+    // AppKit shows no tooltips for an app that is not active.
+    private let hint: Label
 
-    init(onTool: @escaping (Tool) -> Void, onColour: @escaping () -> Void, onCopy: @escaping () -> Void) {
+    init(scale: CGFloat, onTool: @escaping (Tool) -> Void, onColour: @escaping () -> Void, onCopy: @escaping () -> Void) {
         colourButton = ToolbarButton(label: "Colour", key: "C", action: onColour)
+        hint = Label(scale: scale)
         let copy = ToolbarButton(label: "Copy", key: "↩", action: onCopy)
         copy.setTitle("Copy", symbol: "return")
         super.init(frame: .zero)
@@ -46,6 +49,7 @@ final class Toolbar: NSView {
         var x = padding
         func add(_ button: ToolbarButton, width: CGFloat) {
             button.frame = CGRect(x: x, y: padding, width: width, height: height)
+            button.onHover = { [weak self] in self?.showHint($0) }
             addSubview(button)
             x += width + 1
         }
@@ -67,6 +71,9 @@ final class Toolbar: NSView {
         add(colourButton, width: 34)
         addSeparator()
         add(copy, width: ceil(copy.attributedTitle.size().width) + 20)
+        hint.layer.isHidden = true
+        layer?.addSublayer(hint.layer)
+        clipsToBounds = false // the hint sits outside
         setFrameSize(CGSize(width: x - 1 + padding, height: height + 2 * padding))
     }
 
@@ -85,6 +92,25 @@ final class Toolbar: NSView {
             return true
         }
         colourButton.setAccessibilityValue(colour.rawValue)
+    }
+
+    private func showHint(_ button: ToolbarButton?) {
+        withoutAnimation {
+            hint.layer.isHidden = button == nil
+            guard let button else { return }
+            hint.show(button.hint) { size in
+                let below = -size.height - 6
+                let fitsBelow = frame.minY + below >= 0
+                return CGPoint(x: button.frame.midX - size.width / 2, y: fitsBelow ? below : bounds.maxY + 6)
+            }
+        }
+    }
+
+    /// Presses the button at a point in the superview. Returns false when the point is outside the toolbar.
+    func press(at point: CGPoint) -> Bool {
+        guard frame.contains(point) else { return false }
+        (hitTest(point) as? ToolbarButton)?.performClick(nil)
+        return true
     }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
@@ -111,8 +137,15 @@ private extension Tool {
 }
 
 private final class ToolbarButton: NSButton {
+    let hint: String
+    var onHover: (ToolbarButton?) -> Void = { _ in }
     private let onPress: () -> Void
-    private var isHovered = false { didSet { paint() } }
+    private var isHovered = false {
+        didSet {
+            paint()
+            onHover(isHovered ? self : nil)
+        }
+    }
     var isChosen = false {
         didSet {
             paint()
@@ -122,6 +155,7 @@ private final class ToolbarButton: NSButton {
 
     init(label: String, key: String, action: @escaping () -> Void) {
         onPress = action
+        hint = "\(label)  \(key)"
         super.init(frame: .zero)
         title = ""
         imagePosition = .imageOnly
@@ -132,7 +166,6 @@ private final class ToolbarButton: NSButton {
         focusRingType = .none
         wantsLayer = true
         layer?.cornerRadius = 6
-        toolTip = "\(label) (\(key))"
         setAccessibilityLabel(label)
         target = self
         self.action = #selector(pressed)
@@ -167,10 +200,7 @@ private final class ToolbarButton: NSButton {
 
     private func paint() {
         let alpha = isChosen ? 0.2 : isHovered ? 0.1 : 0
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        layer?.backgroundColor = NSColor.white.withAlphaComponent(alpha).cgColor
-        CATransaction.commit()
+        withoutAnimation { layer?.backgroundColor = NSColor.white.withAlphaComponent(alpha).cgColor }
     }
 
     @objc private func pressed() { onPress() }

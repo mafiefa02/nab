@@ -8,6 +8,7 @@ protocol StageInput: AnyObject {
     func press(at point: CGPoint)
     func move(to point: CGPoint)
     func release(at point: CGPoint)
+    func cancelPress()
     func keyDown(_ event: NSEvent)
     /// A key pressed with ⌘. There is no main menu to handle these.
     func command(_ event: NSEvent)
@@ -18,10 +19,15 @@ final class Stage {
     let overlays: [Overlay]
     weak var input: (any StageInput)?
     private let onCancel: () -> Void
+    fileprivate let keyboard: KeyboardPointer
 
     init(_ screen: FrozenScreen, onCancel: @escaping () -> Void) {
         overlays = screen.displays.map(Overlay.init)
         self.onCancel = onCancel
+        keyboard = KeyboardPointer(displays: screen.displays.map(\.frame))
+        keyboard.onPress = { [weak self] in self?.input?.press(at: $0) }
+        keyboard.onMove = { [weak self] in self?.pointerMoved(to: $0) }
+        keyboard.onRelease = { [weak self] in self?.input?.release(at: $0) }
         for overlay in overlays {
             overlay.view.stage = self
             overlay.orderFrontRegardless()
@@ -44,26 +50,57 @@ final class Stage {
         for overlay in overlays { overlay.view.highlight(target, dimmed: dimmed) }
     }
 
+    /// Call before keys go to a text field, which would never report a key coming up.
+    func releaseKeyboard() {
+        keyboard.stopMoving()
+        keyboard.letGo()
+    }
+
     func close() {
         input = nil
+        keyboard.stopMoving()
         for overlay in overlays { overlay.orderOut(nil) }
     }
 
-    fileprivate func mouseDown(at point: CGPoint) { input?.press(at: point) }
-    fileprivate func mouseMoved(to point: CGPoint) { input?.move(to: point) }
+    fileprivate func mouseDown(at point: CGPoint) {
+        keyboard.mouseMoved()
+        keyboard.letGo()
+        input?.press(at: point)
+    }
+
+    fileprivate func mouseMoved(to point: CGPoint) {
+        keyboard.mouseMoved()
+        input?.move(to: point)
+    }
+
     fileprivate func mouseUp(at point: CGPoint) { input?.release(at: point) }
+
+    private func pointerMoved(to point: CGPoint) {
+        for overlay in overlays where overlay.frame.contains(point) {
+            overlay.view.showCursor(at: point - overlay.frame.origin)
+        }
+        input?.move(to: point)
+    }
 
     fileprivate func rightMouseDown() {
         if input?.cancelsOnRightClick ?? true { onCancel() }
     }
 
     fileprivate func keyDown(_ event: NSEvent) {
+        if keyboard.keyDown(event) { return }
         if Int(event.keyCode) == kVK_Escape {
-            onCancel()
+            if keyboard.isPressed {
+                keyboard.letGo()
+                input?.cancelPress()
+            } else {
+                onCancel()
+            }
         } else {
             input?.keyDown(event)
         }
     }
+
+    fileprivate func keyUp(_ event: NSEvent) { keyboard.keyUp(event) }
 }
 
 final class Overlay: NSPanel {
@@ -81,13 +118,17 @@ final class Overlay: NSPanel {
         hidesOnDeactivate = false
         isReleasedWhenClosed = false
         hasShadow = false
-        allowsToolTipsWhenApplicationIsInactive = true
         contentView = view
         initialFirstResponder = view
         setFrame(display.frame, display: false)
     }
 
     override var canBecomeKey: Bool { true }
+
+    override func resignKey() {
+        super.resignKey()
+        view.stage?.keyboard.stopMoving()
+    }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.type == .keyDown, event.modifierFlags.contains(.command) else { return false }
@@ -102,11 +143,11 @@ final class OverlayView: NSView {
     private let origin: CGPoint
     private let dim = CAShapeLayer()
     private let border = CALayer()
-    private let label: SizeLabel
+    private let label: Label
 
     fileprivate init(display: FrozenDisplay) {
         origin = display.frame.origin
-        label = SizeLabel(scale: display.scale)
+        label = Label(scale: display.scale)
         super.init(frame: CGRect(origin: .zero, size: display.frame.size))
 
         let still = CALayer()
@@ -152,18 +193,18 @@ final class OverlayView: NSView {
     func showSize(of selection: Selection, near pointer: CGPoint) {
         withoutAnimation {
             label.layer.isHidden = false
-            label.show(
-                "\(Int(selection.pixels.width)) × \(Int(selection.pixels.height))",
-                near: (pointer - origin).clamped(to: bounds), in: bounds
-            )
+            let pointer = (pointer - origin).clamped(to: bounds)
+            let text = "\(Int(selection.pixels.width)) × \(Int(selection.pixels.height))"
+            label.show(text) { size in
+                let gap: CGFloat = 12
+                let fitsRight = pointer.x + gap + size.width <= bounds.maxX
+                let fitsBelow = pointer.y - gap - size.height >= bounds.minY
+                return CGPoint(
+                    x: fitsRight ? pointer.x + gap : pointer.x - gap - size.width,
+                    y: fitsBelow ? pointer.y - gap - size.height : pointer.y + gap
+                )
+            }
         }
-    }
-
-    private func withoutAnimation(_ change: () -> Void) {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        change()
-        CATransaction.commit()
     }
 
     override var acceptsFirstResponder: Bool { true }
@@ -171,7 +212,7 @@ final class OverlayView: NSView {
 
     override func cursorUpdate(with event: NSEvent) { showCursor(at: event.locationInWindow) }
 
-    private func showCursor(at point: CGPoint) {
+    fileprivate func showCursor(at point: CGPoint) {
         switch hitTest(point) {
         case self: NSCursor.crosshair.set()
         case is NSTextView: NSCursor.iBeam.set()
@@ -190,43 +231,9 @@ final class OverlayView: NSView {
 
     // Every key stays here, so nothing is typed into the app hidden behind the still.
     override func keyDown(with event: NSEvent) { stage?.keyDown(event) }
+    override func keyUp(with event: NSEvent) { stage?.keyUp(event) }
 
     private func globalPoint(of event: NSEvent) -> CGPoint {
         event.locationInWindow + origin
-    }
-}
-
-private struct SizeLabel {
-    private static let gap: CGFloat = 12
-    private static let padding = CGSize(width: 6, height: 3)
-
-    let layer = CALayer()
-    private let text = CATextLayer()
-
-    init(scale: CGFloat) {
-        layer.backgroundColor = NSColor.black.withAlphaComponent(0.75).cgColor
-        layer.cornerRadius = 4
-        text.contentsScale = scale
-        layer.addSublayer(text)
-    }
-
-    func show(_ string: String, near pointer: CGPoint, in bounds: CGRect) {
-        let string = NSAttributedString(string: string, attributes: [
-            .font: NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .medium),
-            .foregroundColor: NSColor.white,
-        ])
-        let textSize = string.size()
-        let size = CGSize(
-            width: ceil(textSize.width) + 2 * Self.padding.width,
-            height: ceil(textSize.height) + 2 * Self.padding.height
-        )
-
-        var origin = CGPoint(x: pointer.x + Self.gap, y: pointer.y - Self.gap - size.height)
-        if origin.x + size.width > bounds.maxX { origin.x = pointer.x - Self.gap - size.width }
-        if origin.y < bounds.minY { origin.y = pointer.y + Self.gap }
-
-        layer.frame = CGRect(origin: CGPoint(x: origin.x.rounded(), y: origin.y.rounded()), size: size)
-        text.string = string
-        text.frame = CGRect(origin: .zero, size: size).insetBy(dx: Self.padding.width, dy: Self.padding.height)
     }
 }

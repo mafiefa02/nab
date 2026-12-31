@@ -54,6 +54,11 @@ final class Picker: StageInput {
         }
     }
 
+    func cancelPress() {
+        press = nil
+        hover()
+    }
+
     func keyDown(_ event: NSEvent) {
         let shift = event.modifierFlags.contains(.shift)
         switch Int(event.keyCode) {

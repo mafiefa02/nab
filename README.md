@@ -36,7 +36,7 @@ Blur paints solid blocks over the area. Their colour comes from just outside it,
 
 ## Build and install
 
-Needs macOS 26 or later and Xcode 26 or later.
+Needs macOS 26 or later and Xcode 26 or later. The look and the tone of voice are in [docs/brand.md](docs/brand.md).
 
 ```
 make app      # builds build/Nab.app

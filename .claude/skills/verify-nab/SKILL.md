@@ -8,7 +8,7 @@ description: Drives the real Nab app (macOS menu bar screenshot tool) with real 
 One command builds the app, drives it and cleans up. Paths are relative to the repo root.
 
 ```
-.claude/skills/verify-nab/verify run                  # all seven scenarios, about two minutes
+.claude/skills/verify-nab/verify run                  # all eight scenarios, about two minutes
 .claude/skills/verify-nab/verify run editor keyboard  # some of them
 .claude/skills/verify-nab/verify --out DIR run        # screenshots go to DIR
 ```
@@ -59,7 +59,8 @@ Run `prove-restore` after changing `verify`, `Clipboard.swift` or `finish` in `m
 
 ## Not covered
 
-- Permission prompts, Launch at Login, and the app started from Finder or `/Applications`
+- The permission steps of onboarding and what macOS asks there. The app borrows the terminal's permission, so it never needs its own
+- Launch at Login, and the app started from Finder or `/Applications`
 - More than one display, full-screen apps, other Spaces
 - Input methods such as Japanese. Only an accent key is tested, on a layout where ⌥E is one
 - Another app that takes ⇧⌘X without asking for exclusive use. macOS does not report it, so only Vorssaint is checked by name

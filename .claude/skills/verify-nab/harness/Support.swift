@@ -362,10 +362,10 @@ func nabWindow(_ title: String) -> CGRect? {
     return (window?[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
 }
 
-private let testCopy = "com.mafiefa.nab.verify"
+let testCopy = "com.mafiefa.nab.verify"
 private let testStorage = URL.applicationSupportDirectory.appending(path: testCopy)
 
-/// Every scenario starts as a new user, with no settings and no pictures from the one before.
+/// No settings and no pictures from the scenario before.
 private func forgetEverything() {
     let defaults = Process()
     defaults.executableURL = URL(fileURLWithPath: "/usr/bin/defaults")
@@ -421,8 +421,20 @@ func choose(_ title: String) throws {
     press(entry)
 }
 
-func launchApp() throws {
-    forgetEverything()
+enum Start {
+    /// Knows Nab, so no onboarding window opens and takes the keyboard.
+    case known
+    case new
+    /// As the last run of Nab left it.
+    case again
+}
+
+func launchApp(_ start: Start = .known) throws {
+    if start != .again { forgetEverything() }
+    if start == .known {
+        CFPreferencesSetAppValue("onboarding" as CFString, "done" as CFString, testCopy as CFString)
+        CFPreferencesAppSynchronize(testCopy as CFString)
+    }
     let process = Process()
     process.executableURL = state.appendingPathComponent("Nab.app/Contents/MacOS/Nab")
     try process.run()

@@ -5,7 +5,7 @@ here="$(cd "$(dirname "$0")" && pwd)"
 repo="$(cd "$here/../../.." && pwd)"
 export NAB_VERIFY_STATE="$HOME/Library/Caches/nab-verify"
 state="$NAB_VERIFY_STATE"
-harness="$state/harness"
+harness="$repo/.build/verify/harness"  # never shared, or a branch runs the tests of another
 app="$state/Nab.app"
 backup="$state/clipboard.plist"        # written by a run
 outer="$state/clipboard-proof.plist"   # written by prove-restore
@@ -23,6 +23,7 @@ build_harness() {
   local newest
   newest="$(ls -t "$here"/harness/*.swift | head -1)"
   [ "$harness" -nt "$newest" ] && return
+  mkdir -p "$(dirname "$harness")"
   swiftc -O -swift-version 5 -default-isolation MainActor -suppress-warnings \
     -o "$harness" "$here"/harness/*.swift || exit 1
 }

@@ -8,35 +8,42 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     )
     private let shelf: Shelf
     private let onKeepChange: () -> Void
+    private let onMenuBarChange: () -> Void
     private let onClose: () -> Void
     private var lastChoice: Task<Void, Never>?
     private var focus: NSKeyValueObservation?
 
     private let shortcut: ShortcutField
     private let keep = FormPopUp()
+    private let menuBar = FormSwitch()
     private let login = FormSwitch()
     private let shortcutRow: FormRow
     private let keepRow: FormRow
+    private let menuBarRow: FormRow
     private let loginRow: FormRow
+    private var rows: [FormRow] { [shortcutRow, keepRow, menuBarRow, loginRow] }
 
     /// `changeShortcut` tries to claim new keys. It returns nil when it worked, or why not, ready to show.
     /// `pauseShortcut(true)` gives up the current keys while the user records new ones, `false` claims them again.
     init(
         shelf: Shelf, changeShortcut: @escaping (Shortcut) -> String?, pauseShortcut: @escaping (Bool) -> Void,
-        isShortcutTaken: @escaping () -> Bool, onKeepChange: @escaping () -> Void, onClose: @escaping () -> Void
+        isShortcutTaken: @escaping () -> Bool, onKeepChange: @escaping () -> Void,
+        onMenuBarChange: @escaping () -> Void, onClose: @escaping () -> Void
     ) {
         self.shelf = shelf
         self.onKeepChange = onKeepChange
+        self.onMenuBarChange = onMenuBarChange
         self.onClose = onClose
         shortcut = ShortcutField(change: changeShortcut, pause: pauseShortcut, isTaken: isShortcutTaken)
         shortcutRow = FormRow("Capture shortcut", shortcut)
         keepRow = FormRow("Keep screenshots for", keep)
+        menuBarRow = FormRow("Show in menu bar", menuBar)
         loginRow = FormRow("Launch at login", login)
         super.init()
 
         shortcut.onNote = { [weak self] note in
             self?.shortcutRow.show(note?.text, isWarning: note?.isWarning == true)
-            self?.fitHeight()
+            self?.showMenuBar() // it names the shortcut
         }
         for choice in [Keep.day, .week, .month, .nothing] {
             if choice == .nothing { keep.menu?.addItem(.separator()) }
@@ -49,21 +56,26 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         keep.setAccessibilityLabel("Keep screenshots for")
         showKeep()
         keepRow.show("Up to 500 MB. The oldest go first.")
-        login.controlSize = .mini
-        login.target = self
-        login.action = #selector(toggleLogin)
-        login.setAccessibilityLabel("Launch at login")
+        for (control, action, name) in [
+            (menuBar, #selector(toggleMenuBar), "Show in menu bar"), (login, #selector(toggleLogin), "Launch at login"),
+        ] {
+            control.controlSize = .mini
+            control.target = self
+            control.action = action
+            control.setAccessibilityLabel(name)
+        }
 
         window.title = "Settings"
         window.isReleasedWhenClosed = false
         window.animationBehavior = .none
         window.collectionBehavior = .moveToActiveSpace
         window.tabbingMode = .disallowed
-        window.contentView = FormRow.group([shortcutRow, keepRow, loginRow])
+        window.contentView = FormRow.group(rows)
         window.autorecalculatesKeyViewLoop = false
         window.initialFirstResponder = shortcut
         shortcut.nextKeyView = keep
-        keep.nextKeyView = login
+        keep.nextKeyView = menuBar
+        menuBar.nextKeyView = login
         login.nextKeyView = shortcut
         window.delegate = self
         focus = window.observe(\.firstResponder) { [weak self] _, _ in
@@ -104,7 +116,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     }
 
     private func showFocus() {
-        for row in [shortcutRow, keepRow, loginRow] {
+        for row in rows {
             row.isFocused = window.isKeyWindow && window.firstResponder === row.control
         }
     }
@@ -172,6 +184,21 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         onEscape.setAccessibilityElement(false)
         alert.window.contentView?.addSubview(onEscape)
         return await alert.beginSheetModal(for: window) == .alertFirstButtonReturn
+    }
+
+    // MARK: Show in menu bar
+
+    private func showMenuBar() {
+        let isWanted = StatusItem.isWanted
+        menuBar.state = isWanted ? .on : .off
+        menuBarRow.show(isWanted ? nil : "\(Shortcut.current.label) still captures. For Settings, open Nab again and press ⌘,.")
+        fitHeight()
+    }
+
+    @objc private func toggleMenuBar() {
+        StatusItem.isWanted = menuBar.state == .on
+        showMenuBar()
+        onMenuBarChange()
     }
 
     // MARK: Launch at login

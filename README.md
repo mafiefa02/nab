@@ -1,6 +1,6 @@
 # Nab
 
-A small Mac app for screenshots. Press **⇧⌘X**, pick a window, an area or the whole screen, mark it up, and press **Return** to copy it. It lives in the menu bar and keeps what you copied, so you can copy it again.
+A small Mac app for screenshots. Press **⇧⌘X**, pick a window, an area or the whole screen, mark it up, and press **Return** to copy it. It lives in the menu bar, unless you turn that off, and keeps what you copied, so you can copy it again.
 
 ## Use
 
@@ -55,6 +55,10 @@ Nab saves only the finished picture, exactly as it was copied. It never saves th
 Pictures stay for a month and take up to 500 MB, and the oldest go first. In **Settings** you can choose a day, a week or not to keep them at all. When less than 1 GB is free on your disk, Nab still copies but saves nothing new.
 
 They are in `~/Library/Application Support/com.mafiefa.nab/Screenshots`, which only your user account can read and which Time Machine skips.
+
+## Without the menu bar icon
+
+Turn off **Show in menu bar** in **Settings** to hide the icon. The shortcut still captures. To get to Settings, open Nab again and press ⌘,.
 
 ## Build and install
 

@@ -811,6 +811,15 @@ func history() async throws {
     leakedKeys = 0
 }
 
+/// ⌘, from the screenshots window, which must be the key window.
+func openSettings() throws -> CGRect {
+    try key(kVK_ANSI_Comma, .maskCommand)
+    guard waitUntil(2, { nabWindow("Settings") != nil && keyWindowTitle() == "Settings" }) != nil,
+          let frame = nabWindow("Settings") else { throw Abort("⌘, did not open the settings") }
+    pump(0.4)
+    return frame
+}
+
 func settings() async throws {
     _ = try copySelection()
     check(waitUntil(2) { savedPictures().count == 1 } != nil, "a copy is saved")
@@ -818,9 +827,7 @@ func settings() async throws {
     nabMayBeInFront = true
     defer { nabMayBeInFront = false }
     _ = try openScreenshots()
-    try key(kVK_ANSI_Comma, .maskCommand)
-    guard waitUntil(2, { nabWindow("Settings") != nil }) != nil, let frame = nabWindow("Settings") else { throw Abort("⌘, did not open the settings") }
-    pump(0.4)
+    let frame = try openSettings()
     try await save("settings-window", frame)
 
     let new: CGEventFlags = [.maskControl, .maskAlternate, .maskCommand]
@@ -876,6 +883,46 @@ func settings() async throws {
     pump(0.6)
     check(savedPictures().isEmpty, "without saving")
     leakedKeys = 0 // the old shortcut reached us, as it should
+
+    try await menuBarSwitch()
+}
+
+/// Turns "Show in menu bar" off, starts Nab again, and turns it back on.
+func menuBarSwitch() async throws {
+    /// From the shortcut, past "Keep screenshots for".
+    func flip() throws {
+        try key(kVK_DownArrow, times: 2)
+        try key(kVK_Space)
+    }
+    func closeBoth() throws {
+        try key(kVK_Escape)
+        guard waitUntil(2, { nabWindow("Settings") == nil && keyWindowTitle()?.hasPrefix("Screenshots") == true }) != nil else {
+            throw Abort("Escape did not close the settings")
+        }
+        try key(kVK_Escape)
+        guard isBackWithUs() else { throw Abort("the windows did not close") }
+    }
+
+    _ = try openScreenshots()
+    _ = try openSettings()
+    try flip()
+    check(waitUntil(2) { !hasMenuBarItem() } != nil, "turning the switch off removes the menu bar item")
+    pump(0.3)
+    try await save("settings-no-menu-bar", nabWindow("Settings") ?? .zero)
+    try closeBoth()
+
+    stopApp()
+    try launchApp(.again)
+    check(!hasMenuBarItem(), "and a relaunch keeps it off")
+    try await reopenNab()
+    guard waitUntil(3, { keyWindowTitle()?.hasPrefix("Screenshots") == true }) != nil else {
+        throw Abort("opening Nab again did not open the screenshots window")
+    }
+    pump(0.5)
+    _ = try openSettings()
+    try flip()
+    check(waitUntil(2) { hasMenuBarItem() } != nil, "turning it on brings the item back")
+    try closeBoth()
 }
 
 func onboarding() async throws {

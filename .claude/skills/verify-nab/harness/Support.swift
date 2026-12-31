@@ -419,6 +419,7 @@ func menuBarItem() throws -> AXUIElement {
     }
     return item
 }
+func hasMenuBarItem() -> Bool { (try? menuBarItem()) != nil }
 func openMenu(_ item: AXUIElement) -> [String] {
     func titles() -> [String] { children(item).first.map(children)?.compactMap { value($0, "AXTitle") as? String }.filter { !$0.isEmpty } ?? [] }
     press(item)

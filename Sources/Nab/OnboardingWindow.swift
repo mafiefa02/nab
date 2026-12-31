@@ -63,9 +63,11 @@ final class OnboardingGuide: NSObject, NSWindowDelegate {
     func shortcutChanged() {
         onboarding.handle(.keysChanged)
         // Even at the same step, because the page may show the old keys.
-        guard let window else { return }
-        window.show(page(), animated: true)
-        entered()
+        showPage()
+    }
+
+    func menuBarChanged() {
+        if onboarding.step == .copied { showPage() }
     }
 
     func captureEnded() {
@@ -91,13 +93,17 @@ final class OnboardingGuide: NSObject, NSWindowDelegate {
         onboarding.handle(event)
         if onboarding.progress != before.progress { Self.savedProgress = onboarding.progress }
         let isNewPicture = if case .copied = event { onboarding.step == .copied } else { false }
-        guard let window, onboarding.step != before.step || isNewPicture else { return }
+        if onboarding.step != before.step || isNewPicture { showPage() }
+    }
+
+    private func showPage() {
+        guard let window else { return }
         window.show(page(), animated: true)
         entered()
     }
 
     private func page() -> OnboardingPage {
-        let page = OnboardingPage(onboarding.step, shortcut: .current, picture: picture)
+        let page = OnboardingPage(onboarding.step, shortcut: .current, isInMenuBar: StatusItem.isWanted, picture: picture)
         page.onAction = { [weak self] in self?.perform($0) }
         return page
     }

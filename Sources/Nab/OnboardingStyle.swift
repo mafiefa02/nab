@@ -93,7 +93,7 @@ enum OnboardingStyle {
         }
     }
 
-    static func body(_ step: Onboarding.Step, _ shortcut: Shortcut, listsKeys: Bool) -> String? {
+    static func body(_ step: Onboarding.Step, _ shortcut: Shortcut, isInMenuBar: Bool, listsKeys: Bool) -> String? {
         switch step {
         case .welcome: "macOS calls this screen recording, and asks for every screenshot app. Your pictures stay on this Mac."
         case .waiting: "It’s under Screen & System Audio Recording. If Nab isn’t there, click + to add it. If macOS offers to quit Nab, either answer is fine."
@@ -101,7 +101,9 @@ enum OnboardingStyle {
         case .card: nil
         case .taken: "Another app uses it. Turn it off there, or choose different keys for Nab."
         case .clash: "It also uses \(shortcut.label). Turn it off there, or choose different keys for Nab."
-        case .copied: (listsKeys ? "Paste it with ⌘V, or keep it as a list of Nab’s keys." : "Paste it with ⌘V.") + " Nab stays in the menu bar."
+        case .copied:
+            (listsKeys ? "Paste it with ⌘V, or keep it as a list of Nab’s keys." : "Paste it with ⌘V.")
+                + (isInMenuBar ? " Nab stays in the menu bar." : "")
         }
     }
 }

@@ -9,7 +9,7 @@ A menu with Capture, Screenshots, Settings, Getting Started and Quit. The icon t
 - `tick`: the icon changes for about a second
 
 ## How to get to it (user POV)
-Click the dashed rectangle in the menu bar.
+Click the dashed rectangle in the menu bar. It is there unless "Show in menu bar" is off in Settings, which the `settings` scenario covers.
 
 ## Driving it with verify
 Preconditions: none beyond the doctor. The harness takes ⇧⌘X itself before it starts Nab.

@@ -48,7 +48,7 @@ import Testing
         let (changes, changed) = AsyncStream.makeStream(of: Keep.self)
         let settings = SettingsWindow(
             shelf: shelf, changeShortcut: { _ in nil }, pauseShortcut: { _ in }, isShortcutTaken: { false },
-            onKeepChange: { changed.yield(.chosen) }, onClose: {}
+            onKeepChange: { changed.yield(.chosen) }, onMenuBarChange: {}, onClose: {}
         )
         let popUp = try #require(find(NSPopUpButton.self, in: settings.window.contentView))
 
@@ -59,6 +59,33 @@ import Testing
         for await keep in changes where keep == .week { break }
         #expect(Keep.chosen == .week)
         #expect(await shelf.keep == .week)
+    }
+
+    @Test func theMenuBarNoteFollowsTheShortcut() throws {
+        let before = ["menuBar", "shortcut"].map { ($0, UserDefaults.standard.object(forKey: $0)) }
+        defer { for (key, value) in before { UserDefaults.standard.set(value, forKey: key) } }
+        for (key, _) in before { UserDefaults.standard.removeObject(forKey: key) }
+        var changes: [Bool] = []
+        let settings = SettingsWindow(
+            shelf: Shelf(folder: FileManager.default.temporaryDirectory.appending(path: "nab-settings-\(UUID().uuidString)"), keep: .month),
+            changeShortcut: { Shortcut.current = $0; return nil }, pauseShortcut: { _ in }, isShortcutTaken: { false },
+            onKeepChange: {}, onMenuBarChange: { changes.append(StatusItem.isWanted) }, onClose: {}
+        )
+        let field = try #require(find(ShortcutField.self, in: settings.window.contentView))
+        let menuBar = try #require(find(NSSwitch.self, in: settings.window.contentView))
+        #expect(menuBar.state == .on && menuBar.accessibilityHelp() == nil)
+
+        menuBar.performClick(nil)
+        #expect(changes == [false])
+        #expect(menuBar.accessibilityHelp() == "⇧⌘X still captures. For Settings, open Nab again and press ⌘,.")
+
+        field.performClick(nil)
+        field.press(Shortcut(keyCode: kVK_F19, modifiers: [.control, .option]))
+        #expect(menuBar.accessibilityHelp()?.hasPrefix("⌃⌥F19 still captures.") == true)
+
+        menuBar.performClick(nil)
+        #expect(changes == [false, true])
+        #expect(menuBar.accessibilityHelp() == nil)
     }
 
     private func find<T: NSView>(_ type: T.Type, in view: NSView?) -> T? {

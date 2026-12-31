@@ -18,22 +18,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         onSettings: { [weak self] in self?.showSettings() },
         onOpenChange: { [weak self] in self?.windowsChanged() }
     )
-    private lazy var statusItem: StatusItem = StatusItem(
-        onCapture: { [weak self] in self?.controller.toggle() },
-        onScreenshots: { [weak self] in self?.showScreenshots() },
-        onSettings: { [weak self] in self?.showSettings() },
-        onGuide: { [weak self] in self?.guide.open() },
-        claimShortcut: { [weak self] in self?.claimShortcut() ?? false }
-    )
 
     private let focus = FocusReturn()
     private var screenshots: ScreenshotsWindow? { didSet { windowsChanged() } }
     private var settings: SettingsWindow? { didSet { windowsChanged() } }
+    /// Nil while the user has turned it off.
+    private var statusItem: StatusItem?
     private var unfinished: Task<Void, Never>?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         _ = claimShortcut()
-        _ = statusItem
+        updateStatusItem()
         controller.warmUp()
         MainMenu.install(settings: #selector(showSettings), guide: #selector(openGuide))
         clearOldPictures()
@@ -67,6 +62,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func updateStatusItem() {
+        guard StatusItem.isWanted else { return statusItem = nil }
+        statusItem = statusItem ?? StatusItem(
+            onCapture: { [weak self] in self?.controller.toggle() },
+            onScreenshots: { [weak self] in self?.showScreenshots() },
+            onSettings: { [weak self] in self?.showSettings() },
+            onGuide: { [weak self] in self?.guide.open() },
+            claimShortcut: { [weak self] in self?.claimShortcut() ?? false }
+        )
+    }
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         Task {
             await screenshots?.deleteRemoved()
@@ -79,7 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func showScreenshots() {
         screenshots = screenshots ?? ScreenshotsWindow(
             shelf: shelf,
-            onCopied: { [weak self] in self?.statusItem.confirmCopy() },
+            onCopied: { [weak self] in self?.statusItem?.confirmCopy() },
             onSettings: { [weak self] in self?.showSettings() },
             onClose: { [weak self] deleting in
                 self?.screenshots = nil
@@ -103,6 +109,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             isShortcutTaken: { [weak self] in self?.claimShortcut() == false },
             onKeepChange: { [weak self] in self?.screenshots?.refresh() },
+            onMenuBarChange: { [weak self] in
+                self?.updateStatusItem()
+                self?.guide.menuBarChanged()
+            },
             onClose: { [weak self] in self?.settings = nil }
         )
         settings?.show()
@@ -131,7 +141,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func keep(_ png: Data) {
-        statusItem.confirmCopy()
+        statusItem?.confirmCopy()
         finishBeforeQuitting { [self] in
             _ = await shelf.save(png)
             screenshots?.refresh()

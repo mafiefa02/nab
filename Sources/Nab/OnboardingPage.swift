@@ -24,7 +24,7 @@ final class OnboardingPage: NSView {
     private var pictureView: CopiedPictureView?
     private var actions: [NSButton: Action] = [:]
 
-    init(_ step: Onboarding.Step, shortcut: Shortcut, picture: CopiedPicture? = nil) {
+    init(_ step: Onboarding.Step, shortcut: Shortcut, isInMenuBar: Bool, picture: CopiedPicture? = nil) {
         title = Style.title(step, shortcut)
         super.init(frame: .zero)
         wantsLayer = true
@@ -48,7 +48,7 @@ final class OnboardingPage: NSView {
             add(view, fillsWidth: true, after: Style.pictureMargin)
         }
         add(label(title, Style.titleFont, Style.text), after: Style.afterTitle)
-        if let body = Style.body(step, shortcut, listsKeys: picture?.listsKeys ?? false) {
+        if let body = Style.body(step, shortcut, isInMenuBar: isInMenuBar, listsKeys: picture?.listsKeys ?? false) {
             add(label(body, Style.bodyFont, Style.quietText), after: Style.afterText)
         }
         switch step {

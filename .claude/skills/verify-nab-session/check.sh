@@ -22,7 +22,7 @@ if ! git -C "$repo" diff --quiet "$synced" -- Sources/Nab/CaptureController.swif
   status=2
 fi
 
-run() { # name, expected ("pass" or the property that must break), six switches
+run() { # name, expected ("pass" or the property that must break), seven switches
   cat > "$work/$1.cfg" <<CFG
 SPECIFICATION Spec
 CONSTANTS
@@ -34,7 +34,8 @@ CONSTANTS
   ReselectNeedsNoMarks = $6
   FailedCopyKeepsEdit = $7
   RechecksAfterAlert = $8
-INVARIANTS NoStrayOverlay OnlyCurrentTaskIsLive CopyOnly
+  SavesAfterWrite = $9
+INVARIANTS NoStrayOverlay OnlyCurrentTaskIsLive CopyOnly SavedOnlyByCopy
 PROPERTIES WorkIsKept NeverStuck
 CHECK_DEADLOCK FALSE
 CFG
@@ -47,11 +48,12 @@ CFG
   elif grep -q "$2" "$out" && [ $code != 0 ]; then echo "CAUGHT $1  breaks: $2"
   else echo "MISSED $1  expected: $2"; tail -20 "$out"; status=1; fi
 }
-run current-code          pass                                   TRUE TRUE TRUE TRUE TRUE TRUE
-run no-cancelled-check    "is violated"                          FALSE TRUE TRUE TRUE TRUE TRUE
-run end-does-not-cancel   "is violated"                          TRUE FALSE TRUE TRUE TRUE TRUE
-run hotkey-drops-edit     "WorkIsKept"                           TRUE TRUE FALSE TRUE TRUE TRUE
-run drag-drops-edit       "WorkIsKept"                           TRUE TRUE TRUE FALSE TRUE TRUE
-run failed-copy-ends      "WorkIsKept"                           TRUE TRUE TRUE TRUE FALSE TRUE
-run no-check-after-alert  "NoStrayOverlay is violated"           TRUE TRUE TRUE TRUE TRUE FALSE
+run current-code          pass                                   TRUE TRUE TRUE TRUE TRUE TRUE TRUE
+run no-cancelled-check    "is violated"                          FALSE TRUE TRUE TRUE TRUE TRUE TRUE
+run end-does-not-cancel   "is violated"                          TRUE FALSE TRUE TRUE TRUE TRUE TRUE
+run hotkey-drops-edit     "WorkIsKept"                           TRUE TRUE FALSE TRUE TRUE TRUE TRUE
+run drag-drops-edit       "WorkIsKept"                           TRUE TRUE TRUE FALSE TRUE TRUE TRUE
+run failed-copy-ends      "WorkIsKept"                           TRUE TRUE TRUE TRUE FALSE TRUE TRUE
+run no-check-after-alert  "NoStrayOverlay is violated"           TRUE TRUE TRUE TRUE TRUE FALSE TRUE
+run saves-before-write    "SavedOnlyByCopy is violated"         TRUE TRUE TRUE TRUE TRUE TRUE FALSE
 exit $status

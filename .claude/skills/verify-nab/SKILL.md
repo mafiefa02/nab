@@ -8,7 +8,7 @@ description: Drives the real Nab app (macOS menu bar screenshot tool) with real 
 One command builds the app, drives it and cleans up. Paths are relative to the repo root.
 
 ```
-.claude/skills/verify-nab/verify run                  # all five scenarios, about 80 seconds
+.claude/skills/verify-nab/verify run                  # all seven scenarios, about two minutes
 .claude/skills/verify-nab/verify run editor keyboard  # some of them
 .claude/skills/verify-nab/verify --out DIR run        # screenshots go to DIR
 ```
@@ -17,7 +17,7 @@ One command builds the app, drives it and cleans up. Paths are relative to the r
 
 ## Launch
 
-`run` builds with `make app`, copies the bundle to `~/Library/Caches/nab-verify`, gives the copy the bundle id `com.mafiefa.nab.verify`, and starts its inner binary. The code is the shipped code. The other id keeps tests away from the user's settings. Started this way, the app inherits the terminal's Screen Recording permission.
+`run` builds with `make app`, copies the bundle to `~/Library/Caches/nab-verify`, gives the copy the bundle id `com.mafiefa.nab.verify`, and starts its inner binary. The code is the shipped code. The other id keeps tests away from the user's settings and saved screenshots. Started this way, the app inherits the terminal's Screen Recording permission.
 
 Exit codes: 0 all passed, 1 a check failed, 2 refused to run, 130 interrupted.
 

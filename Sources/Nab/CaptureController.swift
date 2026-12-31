@@ -26,9 +26,10 @@ final class CaptureController {
     }
     private var escape: HotKey?
     private var layout: [DisplayShape] = []
-    private let onCopied: () -> Void
+    private let onCopied: (Data) -> Void
 
-    init(onCopied: @escaping () -> Void) {
+    /// `onCopied` gets the PNG that is on the clipboard, once the screen is clear and the session is over.
+    init(onCopied: @escaping (Data) -> Void) {
         self.onCopied = onCopied
         NotificationCenter.default.addObserver(
             self, selector: #selector(screensChanged),
@@ -120,11 +121,12 @@ final class CaptureController {
         stage.hide()
         do {
             guard let image = Markup.render(picture, marks: marks) else { throw Clipboard.WriteFailed() }
-            try Clipboard.write(image, scale: picture.scale)
+            let png = try Clipboard.png(image, scale: picture.scale)
+            try Clipboard.write(png)
             end()
-            onCopied()
+            onCopied(png)
         } catch {
-            Alerts.show("Could not copy the picture", "\(error.localizedDescription) Your marks are still there, so you can try again.")
+            Alerts.show("Could not copy the picture", "Your marks are still there. Try again.")
             // A display may have gone while the alert was up, which ends the session.
             guard case .editing = session else { return }
             stage.show()

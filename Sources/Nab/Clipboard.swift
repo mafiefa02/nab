@@ -3,11 +3,9 @@ import ImageIO
 import UniformTypeIdentifiers
 
 enum Clipboard {
-    struct WriteFailed: LocalizedError {
-        let errorDescription: String? = "The picture could not be put on the clipboard."
-    }
+    struct WriteFailed: Error {}
 
-    static func write(_ image: CGImage, scale: CGFloat) throws {
+    static func png(_ image: CGImage, scale: CGFloat) throws -> Data {
         let data = NSMutableData()
         // The DPI makes a 2x capture paste at the size it had on screen.
         let properties = [kCGImagePropertyDPIWidth: 72 * scale, kCGImagePropertyDPIHeight: 72 * scale]
@@ -15,9 +13,12 @@ enum Clipboard {
         else { throw WriteFailed() }
         CGImageDestinationAddImage(destination, image, properties as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { throw WriteFailed() }
+        return data as Data
+    }
 
+    static func write(_ png: Data) throws {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
-        guard pasteboard.setData(data as Data, forType: .png) else { throw WriteFailed() }
+        guard pasteboard.setData(png, forType: .png) else { throw WriteFailed() }
     }
 }

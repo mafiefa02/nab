@@ -14,6 +14,7 @@ Captures finish at unpredictable moments. The user can press Escape or ⇧⌘X w
 | `NoStrayOverlay` | The frozen picture is on screen only while a session owns it. | The Mac looks frozen and nothing closes it. |
 | `OnlyCurrentTaskIsLive` | A cancelled capture can no longer change anything. | An old capture takes over a new one. |
 | `CopyOnly` | The clipboard changes once per Copy and never otherwise. | The user loses what they had copied. |
+| `SavedOnlyByCopy` | A picture is saved once per Copy that worked, never after a cancel or a failed copy. | The history shows a picture the user threw away. |
 | `WorkIsKept` | Marks go away only by Copy, cancel or Undo. | Edits are lost by accident. |
 | `NeverStuck` | A capture in progress always ends. | The shortcut stops working. |
 
@@ -23,7 +24,7 @@ Captures finish at unpredictable moments. The user can press Escape or ⇧⌘X w
 .claude/skills/verify-nab-session/check.sh
 ```
 
-It takes about 15 seconds and needs Java 11 or later. The first run downloads TLC 1.7.4 and checks its checksum. Expect one `PASS` and six `CAUGHT`. Each `CAUGHT` line removes one safeguard from the model and shows that the check notices.
+It takes about 15 seconds and needs Java 11 or later. The first run downloads TLC 1.7.4 and checks its checksum. Expect one `PASS` and seven `CAUGHT`. Each `CAUGHT` line removes one safeguard from the model and shows that the check notices.
 
 - `FAIL` prints the shortest sequence of steps that breaks a property. Read it with the pstack `/statechart` skill. `event` names each step. Follow the same steps in the code. If the code cannot take them, the model is wrong. If it can, it is a real bug.
 - `MISSED` means a property no longer notices a missing safeguard. Fix the model.
@@ -52,4 +53,4 @@ One step in the model is the code between two `await`s, because all of it runs o
 
 ## Limits
 
-Up to 5 captures and 2 marks per run. It assumes that macOS always answers a capture request, and that a closed overlay receives no more keys. It does not cover pictures, drawing, text typing, the pointer, permissions or alerts. Unit tests and `verify-nab` cover some of those.
+Up to 5 captures and 2 marks per run. It assumes that macOS always answers a capture request, and that a closed overlay receives no more keys. It checks when a picture is handed to `Shelf`, not what `Shelf` then does with it. `ShelfTests` covers that. It does not cover pictures, drawing, text typing, the pointer, permissions or alerts. Unit tests and `verify-nab` cover some of those.

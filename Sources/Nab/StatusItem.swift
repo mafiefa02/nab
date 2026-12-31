@@ -25,16 +25,16 @@ final class StatusItem: NSObject, NSMenuDelegate {
         menu.delegate = self
         menu.items = [capture, shortcutNote, .separator(), loginItem, .separator(), quit]
         item.menu = menu
-        show(symbol: "rectangle.dashed")
+        item.button?.image = Brand.menuBarIcon
     }
 
     func confirmCopy() {
         restoreIcon?.cancel()
-        show(symbol: "checkmark")
+        item.button?.image = Brand.menuBarCopied
         restoreIcon = Task {
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled else { return }
-            show(symbol: "rectangle.dashed")
+            item.button?.image = Brand.menuBarIcon
         }
     }
 
@@ -45,12 +45,6 @@ final class StatusItem: NSObject, NSMenuDelegate {
         case .requiresApproval: .mixed
         default: .off
         }
-    }
-
-    private func show(symbol: String) {
-        let image = NSImage(systemSymbolName: symbol, accessibilityDescription: "Nab")
-        image?.isTemplate = true
-        item.button?.image = image
     }
 
     @objc private func capture() { onCapture() }

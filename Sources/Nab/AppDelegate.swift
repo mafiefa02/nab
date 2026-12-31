@@ -98,6 +98,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         screenshots?.show()
     }
 
+    /// The standard command can leave Nab in front, with nothing to see.
+    @objc func hideNab() {
+        focus.giveBack()
+        NSApp.hide(nil)
+    }
+
     @objc private func openGuide() { guide.open() }
 
     @objc private func showSettings() {

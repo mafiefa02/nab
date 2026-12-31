@@ -198,7 +198,7 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private func showMenuBar() {
         let isWanted = StatusItem.isWanted
         menuBar.state = isWanted ? .on : .off
-        menuBarRow.show(isWanted ? nil : "Nab keeps running. To get back to Settings, open Nab again and press ⌘,.")
+        menuBarRow.show(isWanted ? nil : "Nab keeps running. Open it again and press ⌘, to get back to Settings.")
         fitHeight()
     }
 

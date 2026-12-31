@@ -530,6 +530,7 @@ func keyboard() async throws {
     try move(400, 300)
     try open()
     try key(kVK_RightArrow)
+    _ = waitUntil(0.5) { pointer() != at(400, 300) } // the first key after a launch can take 0.1 s
     pump(0.05)
     check(pointer() == at(401, 300), "an arrow moves 1 pt")
     try key(kVK_DownArrow, .maskShift)
@@ -708,9 +709,31 @@ func copySelection(blurring: Bool = false) throws -> Data? {
 }
 
 /// Whether the frontmost app is back to being us, with no window of Nab left.
+func isFront(_ pid: pid_t) -> Bool { NSWorkspace.shared.frontmostApplication?.processIdentifier == pid }
+
+/// Takes the front again too. When Nab hides or gives up its Dock icon, macOS passes over this program,
+/// which is not a normal app, so `handsBack` checks with the Finder who comes to the front.
 func isBackWithUs() -> Bool {
-    waitUntil(2) { nabWindow("Screenshots") == nil && nabWindow("Settings") == nil
-        && NSWorkspace.shared.frontmostApplication?.processIdentifier == getpid() } != nil
+    guard waitUntil(2, { nabWindow("Screenshots") == nil && nabWindow("Settings") == nil }) != nil else { return false }
+    pump(0.3)
+    NSApp.activate(ignoringOtherApps: true)
+    floorWindow.orderFrontRegardless() // the app that macOS chose brought its windows along
+    return waitUntil(2) { isFront(getpid()) } != nil
+}
+
+/// Whether the Finder is in front again after `leave`, and stays there. Sends no input, because the Finder is the operator's.
+func handsBack(_ leave: (AXUIElement) -> AXUIElement?) async throws -> Bool {
+    guard let finder = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.finder").first else { throw Abort("the Finder is not running") }
+    finder.activate()
+    guard waitUntil(2, { isFront(finder.processIdentifier) }) != nil else { throw Abort("could not bring the Finder to the front") }
+    try await reopenNab()
+    guard waitUntil(3, { isFront(app!.processIdentifier) && nabWindow("Screenshots") != nil }) != nil else { throw Abort("Nab did not come to the front") }
+    pump(0.5)
+    guard let control = leave(AXUIElementCreateApplication(app!.processIdentifier)) else { return false }
+    press(control)
+    guard waitUntil(2, { nabWindow("Screenshots") == nil }) != nil else { return false }
+    pump(0.6)
+    return isFront(finder.processIdentifier)
 }
 
 func openScreenshots() throws -> CGRect {
@@ -760,7 +783,7 @@ func history() async throws {
     check(difference(ringOnFirst, ringOnSecond, tolerance: 40) > 2000, "Right moves a ring that can be seen")
     let again = try copied { try key(kVK_Return) }
     check(again != nil && pasteboard.data(forType: .png) == first, "Right and Return copy the older picture, byte for byte")
-    check(isBackWithUs(), "Return closes the window and the app before it is in front again")
+    check(isBackWithUs(), "Return closes the window")
     check(policyBecomes(.accessory), "and the Dock icon goes")
     pump(0.5)
     check(savedPictures().count == 2, "copying again saves no second file")
@@ -800,6 +823,12 @@ func history() async throws {
 
     pump(0.3)
     check(keyWindowTitle()?.hasPrefix("Screenshots") == true, "after that capture the keyboard is back in Nab's window")
+    try key(kVK_ANSI_A, .maskCommand)
+    try key(kVK_Delete)
+    pump(0.3)
+    try await save("history-deleted", frame)
+    try key(kVK_ANSI_Z, .maskCommand)
+    pump(0.3)
     try key(kVK_ANSI_H, .maskCommand)
     check(isBackWithUs(), "⌘H hides Nab")
     check(policyBecomes(.regular), "and the Dock icon stays")
@@ -808,6 +837,15 @@ func history() async throws {
     closes("a capture opens and closes while Nab is hidden")
     pump(0.3)
     check(nabWindow("Screenshots") == nil, "and does not bring the window back")
+
+    check(try await handsBack { app in
+        let menus = (value(app, "AXMenuBar") as! AXUIElement?).map(children) ?? []
+        return menus.flatMap(children).flatMap(children).first { value($0, "AXTitle") as? String == "Hide Nab" }
+    }, "Hide Nab brings the app before it to the front")
+    check(try await handsBack { app in
+        (value(app, "AXFocusedWindow") as! AXUIElement?).flatMap { value($0, "AXCloseButton") as! AXUIElement? }
+    }, "and so does closing the last window")
+    check(isBackWithUs(), "Nab has no window left")
     leakedKeys = 0
 }
 

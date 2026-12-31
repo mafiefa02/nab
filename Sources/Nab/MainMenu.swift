@@ -8,7 +8,7 @@ enum MainMenu {
             NSMenuItem(title: "Settings…", action: settings, keyEquivalent: ","),
             NSMenuItem(title: "Getting Started…", action: guide, keyEquivalent: ""),
             .separator(),
-            NSMenuItem(title: "Hide Nab", action: #selector(NSApplication.hide), keyEquivalent: "h"),
+            NSMenuItem(title: "Hide Nab", action: #selector(AppDelegate.hideNab), keyEquivalent: "h"),
             hideOthers(),
             NSMenuItem(title: "Show All", action: #selector(NSApplication.unhideAllApplications), keyEquivalent: ""),
             .separator(),

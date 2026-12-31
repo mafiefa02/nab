@@ -14,9 +14,12 @@ endif
 app:
 	swift build -c release
 	rm -rf $(APP)
-	mkdir -p $(APP)/Contents/MacOS
+	mkdir -p $(APP)/Contents/MacOS $(APP)/Contents/Resources
 	cp .build/release/Nab $(APP)/Contents/MacOS/Nab
 	cp Info.plist $(APP)/Contents/Info.plist
+	xcrun actool Brand/Nab.icon --compile $(APP)/Contents/Resources --app-icon Nab \
+		--platform macosx --minimum-deployment-target 26.0 \
+		--output-partial-info-plist build/icon.plist --output-format human-readable-text
 	codesign --force --sign "$(SIGN_ID)" $(REQUIREMENT) $(APP)
 
 install: app

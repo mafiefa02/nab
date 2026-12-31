@@ -86,14 +86,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        // Asked first, because ⌘Z cannot bring back what deleteRemoved() deletes.
+        guard mayQuit() else { return .terminateCancel }
         Task {
             await screenshots?.deleteRemoved()
             await unfinished?.value
-            sender.reply(toApplicationShouldTerminate: Updater.mayQuit(
-                isCapturing: controller.isCapturing, updater: updater
-            ))
+            sender.reply(toApplicationShouldTerminate: mayQuit())
         }
         return .terminateLater
+    }
+
+    private func mayQuit() -> Bool {
+        Updater.mayQuit(isCapturing: controller.isCapturing, updater: updater)
     }
 
     private func showScreenshots() {

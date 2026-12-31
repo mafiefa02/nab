@@ -95,7 +95,7 @@ final class Updater: NSObject, SPUUpdaterDelegate, NSMenuItemValidation {
         update.install()
     }
 
-    /// Ask right before the reply to a quit. Sparkle asks for that quit from another process,
+    /// Ask again right before the reply to a quit. Sparkle asks for that quit from another process,
     /// so by then the user may be back.
     static func mayQuit(isCapturing: Bool, updater: Updater?) -> Bool {
         guard isCapturing || updater?.isUnwelcome == true else { return true }

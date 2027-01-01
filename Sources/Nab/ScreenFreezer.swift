@@ -83,6 +83,8 @@ final class WindowPictures {
 }
 
 enum ScreenFreezer {
+    private struct WindowGone: Error {}
+
     struct NoDisplay: LocalizedError {
         let errorDescription: String? = "No display is available to capture."
     }
@@ -121,21 +123,27 @@ enum ScreenFreezer {
         let sources = Dictionary(content.windows.map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })
         let windows = WindowPictures()
         for window in stack.windows {
-            windows.add(window) { [displays] in await pictures(of: window, from: sources[window.id], on: displays) }
+            windows.add(window) { [displays] in
+                await pictures(of: window, on: displays) { pixels in
+                    guard let source = sources[window.id] else { throw WindowGone() }
+                    return try await capture(SCContentFilter(desktopIndependentWindow: source), pixels: pixels)
+                }
+            }
         }
         return FrozenScreen(displays: displays, stack: stack, windows: windows)
     }
 
-    private static func pictures(of window: Window, from source: SCWindow?, on displays: [FrozenDisplay]) async -> [Picture] {
+    /// `capture` takes the window alone, in as many pixels as it is given.
+    static func pictures(
+        of window: Window, on displays: [FrozenDisplay], capture: (CGSize) async throws -> CGImage
+    ) async -> [Picture] {
         // One for all displays that are equally sharp, or the halves of a window would be two moments.
         var images: [CGFloat: CGImage] = [:]
         var pictures: [Picture] = []
         for display in displays {
             guard let selection = Selection(window.frame, on: display.frame, scale: display.scale) else { continue }
             let whole = Selection.pixels(of: window.frame, on: display.frame, scale: display.scale)
-            if images[display.scale] == nil, let source {
-                images[display.scale] = try? await capture(SCContentFilter(desktopIndependentWindow: source), pixels: whole.size)
-            }
+            if images[display.scale] == nil { images[display.scale] = try? await capture(whole.size) }
             let own = images[display.scale]?.cropping(to: selection.pixels.offsetBy(dx: -whole.minX, dy: -whole.minY))
             let picture = if let own {
                 (window.isCovered ? nil : Picture(cropping: display, to: selection, shapedBy: own))

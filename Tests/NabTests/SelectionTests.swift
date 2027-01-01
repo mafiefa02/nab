@@ -63,4 +63,17 @@ struct SelectionTests {
             #expect(selection.rect.width * scale == whole.width && selection.rect.height * scale == whole.height)
         }
     }
+
+    @Test func aWindowAcrossTwoDisplaysHasOneSize() {
+        let right = CGRect(x: 1440, y: -900, width: 1440, height: 900)
+        for place in stride(from: 1200, through: 1202, by: 0.125) {
+            let window = CGRect(x: place, y: place - 1400, width: 400, height: 300.5)
+            for scale in [1, 2] as [CGFloat] {
+                #expect(
+                    Selection.pixels(of: window, on: display, scale: scale).size
+                        == Selection.pixels(of: window, on: right, scale: scale).size
+                )
+            }
+        }
+    }
 }

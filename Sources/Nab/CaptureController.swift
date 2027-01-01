@@ -111,10 +111,7 @@ final class CaptureController {
     private func capture(_ window: Window, on display: FrozenDisplay, of screen: FrozenScreen, on stage: Stage) {
         stage.input = nil
         session = .capturingWindow(stage, Task {
-            var picture: Picture?
-            for part in screen.pictures(of: window) {
-                if let part = await part.value, part.display.frame == display.frame { picture = part }
-            }
+            let picture = await screen.pictures(of: window).first { $0.display.frame == display.frame }
             guard !Task.isCancelled else { return }
             edit(picture, of: screen, on: stage)
         })

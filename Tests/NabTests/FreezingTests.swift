@@ -39,10 +39,11 @@ import Testing
     }
 
     @Test func aSolidWindowIsTheStillWithoutWhatIsBehindItsCorners() throws {
-        #expect(try cut(
+        let picture = try cut(
             still: ["bbwwb", "bwwwb", "wwxww", "wwwww", "bwwwb"],
             own: [".nNn.", "nNNNn", "NNNNN", "NNNNN", "nNNN."]
-        ) == [".hwh.", "hwwwh", "wwxww", "wwwww", "hwww."])
+        )
+        #expect(picture == [".hwh.", "hwwwh", "wwxww", "wwwww", "hwww."])
     }
 
     @Test func aWindowTheStillShowsThingsThroughIsNotCutFromIt() throws {
@@ -74,7 +75,7 @@ import Testing
                 pictures.add(window) { [self] in
                     asked.append(window.id)
                     await withCheckedContinuation { answers.append($0) }
-                    return nil
+                    return []
                 }
             }
             return FrozenScreen(displays: [], stack: WindowStack(windows: windows), windows: pictures)
@@ -90,7 +91,7 @@ import Testing
     private func settle() async { for _ in 0..<200 { await Task.yield() } }
 
     private func wait(for window: Window, in screen: FrozenScreen) -> Task<Void, Never> {
-        Task { for part in screen.pictures(of: window) { _ = await part.value } }
+        Task { _ = await screen.pictures(of: window) }
     }
 
     @Test func closingTheStageStopsEveryCaptureThatHasNotStarted() async throws {

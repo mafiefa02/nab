@@ -68,6 +68,26 @@ struct PickingTests {
         #expect(WindowStack(list: [window], primaryHeight: 900).windows.map(\.isCovered) == [true])
     }
 
+    @Test func theDockCoversOnlyItsStrip() {
+        // Measured down from the top, as macOS lists them. The Dock's own window is as large as the display.
+        let display = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        func entry(_ id: CGWindowID, _ frame: CGRect, layer: Int = 0) -> [CFString: Any] {
+            [kCGWindowNumber: id, kCGWindowLayer: layer, kCGWindowBounds: frame.dictionaryRepresentation]
+        }
+        let list = [
+            entry(1, display, layer: Int(CGWindowLevelForKey(.dockWindow))),
+            entry(2, CGRect(x: 0, y: 100, width: 700, height: 720)), // ends where the Dock begins
+            entry(3, CGRect(x: 800, y: 100, width: 600, height: 721)),
+        ]
+        func covered(_ visible: CGRect) -> [Bool] {
+            WindowStack(list: list, primaryHeight: 900, visibleFrames: [display: visible]).windows.map(\.isCovered)
+        }
+        #expect(covered(CGRect(x: 0, y: 80, width: 1440, height: 790)) == [false, true])
+        #expect(covered(CGRect(x: 60, y: 0, width: 1380, height: 870)) == [true, false])
+        // A Dock that hides itself shows for a moment, and macOS does not say where.
+        #expect(covered(CGRect(x: 0, y: 0, width: 1440, height: 870)) == [true, true])
+    }
+
     @Test func aWindowMovesBesideAnotherOnTheRoomierSide() {
         let bounds = CGRect(x: 0, y: 0, width: 1440, height: 800)
         let own = CGRect(x: 550, y: 300, width: 340, height: 200)

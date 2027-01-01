@@ -98,11 +98,10 @@ final class Picker: StageInput {
 
     /// Shows the window's own picture, so a covered window is seen whole. Right after the shortcut it may be a moment away.
     private func preview(_ window: Window) {
-        Task { [weak self, parts = screen.pictures(of: window)] in
-            for part in parts {
-                guard let picture = await part.value, let self, window == highlighted, !isDone else { continue }
-                stage.overlay(for: picture.display).view.show(picture)
-            }
+        Task { [weak self, screen] in
+            let pictures = await screen.pictures(of: window)
+            guard let self, window == highlighted, !isDone else { return }
+            for picture in pictures { stage.overlay(for: picture.display).view.show(picture) }
         }
     }
 

@@ -51,7 +51,6 @@ final class WindowPictures {
     private var taken: [CGWindowID: [Picture]] = [:]
     /// Who waits for each window that is still to come.
     private var callers: [CGWindowID: [CheckedContinuation<[Picture], Never>]] = [:]
-    private var isCancelled = false
 
     func add(_ window: Window, _ take: @escaping () async -> [Picture]) {
         waiting.append((window.id, take))
@@ -64,7 +63,6 @@ final class WindowPictures {
 
     /// Nothing more is asked of macOS, and whoever waits gets nothing.
     func cancel() {
-        isCancelled = true
         waiting = []
         for caller in callers.values.joined() { caller.resume(returning: []) }
         callers = [:]
@@ -84,7 +82,6 @@ final class WindowPictures {
         // At once, or the request would wait until the overlay is built.
         Task.immediate {
             let pictures = await take()
-            guard !isCancelled else { return }
             taken[window] = pictures
             for caller in callers.removeValue(forKey: window) ?? [] { caller.resume(returning: pictures) }
             takeNext()
@@ -177,6 +174,7 @@ enum ScreenFreezer {
         configuration.height = Int(pixels.height)
         configuration.captureResolution = .best
         configuration.showsCursor = false
+        // On macOS 27 this also leaves shadows out of the still, where one would fall on the window beside it.
         configuration.ignoreShadowsSingleWindow = true
         configuration.includeChildWindows = true
         return try await SCScreenshotManager.captureImage(contentFilter: filter, configuration: configuration)

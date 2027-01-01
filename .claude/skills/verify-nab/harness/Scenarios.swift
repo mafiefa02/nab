@@ -62,6 +62,9 @@ let selection = CGRect(x: 360, y: 200, width: 600, height: 400)
 /// The selection without its last points, where the toolbar's shadow falls on screen.
 let unshaded = CGRect(x: selection.minX, y: selection.minY, width: selection.width, height: selection.height - 20)
 let around = CGRect(x: 320, y: 170, width: 680, height: 500)
+/// The middle of two toolbar buttons under the selection. The toolbar is 308 pt wide, and they are 91 and 206 pt from its left edge.
+let boxButton = CGPoint(x: selection.midX - 63, y: selection.maxY + 29)
+let outlineButton = CGPoint(x: selection.midX + 52, y: selection.maxY + 29)
 
 func at(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
 
@@ -200,6 +203,7 @@ func editor() async throws {
         check(boxEdge.map { share(of: NSColor(srgbRed: 1, green: 0.84, blue: 0.04, alpha: 1), in: $0) } ?? 0 > 0.9, "\(name): C changes the colour with Caps Lock on")
         saveCopy("copied-marks-\(name)", image, of: selection, reference: reference)
     }
+    try await outlines()
     setDark(false)
     reference = try await grab()
 
@@ -264,7 +268,7 @@ func editor() async throws {
     try open()
     try drag(selection)
     try key(kVK_ANSI_1)
-    try move(selection.midX - 85, selection.maxY + 29) // the Box button
+    try move(boxButton.x, boxButton.y)
     try key(kVK_Space)
     try move(400, 300)
     try key(kVK_Space)
@@ -273,7 +277,8 @@ func editor() async throws {
     try key(kVK_Space)
     pump(0.1)
     let drawn = try await grab().cropping(to: pixels(unshaded))
-    check(difference(drawn, reference.cropping(to: pixels(unshaded)), tolerance: 2) > 1500, "Space on a toolbar button, then Space draws on the picture")
+    let box = difference(drawn, reference.cropping(to: pixels(unshaded)), tolerance: 2)
+    check(box > 1500, "Space on a toolbar button, then Space draws on the picture (\(box) pixels)")
     try drag(at(620, 420), at(760, 520), release: false)
     try key(kVK_Escape)
     pump(0.1)
@@ -309,6 +314,161 @@ func editor() async throws {
         try key(kVK_Escape)
         closes("toolbar at \(name)")
     }
+}
+
+/// The outline is off at first, belongs to each mark, and is remembered. Leaves it off, and the colour as it was.
+func outlines() async throws {
+    func seen() async throws -> CGImage { pump(0.1); return try await grab() }
+    func marks(_ screen: CGImage) -> CGImage? { screen.cropping(to: pixels(unshaded)) }
+    func button(_ screen: CGImage) -> CGImage? {
+        screen.cropping(to: pixels(CGRect(x: outlineButton.x - 17, y: outlineButton.y - 15, width: 34, height: 30)))
+    }
+    func same(_ a: CGImage?, _ b: CGImage?) -> Bool { difference(a, b, tolerance: 2) == 0 }
+
+    let first = CGRect(x: 400, y: 380, width: 140, height: 80), second = first.offsetBy(dx: 240, dy: 0)
+    var reference = try await grab()
+    /// How much of one row of pixels above a box is not the picture under it. Only an edge reaches there: the line
+    /// of the box ends 1.5 pt above it, the edge 2.5 pt. Whole pixels at 1x and 2x.
+    func edge(_ box: CGRect, _ screen: CGImage) -> Double {
+        let line = pixels(CGRect(x: box.minX + 10, y: box.minY - 2 - 1 / S, width: box.width - 20, height: 1 / S))
+        return Double(difference(screen.cropping(to: line), reference.cropping(to: line), tolerance: 2)) / Double(line.width * line.height)
+    }
+    /// The pixels of a whole box that are not the picture under it.
+    func drawn(_ box: CGRect, _ screen: CGImage) -> Int {
+        let part = pixels(box.insetBy(dx: -4, dy: -4))
+        return difference(screen.cropping(to: part), reference.cropping(to: part), tolerance: 2)
+    }
+    /// The pixels around the red text at 400, 300 that became near white. On the dark pattern only its edge does that,
+    /// not the letters, the caret or the selection.
+    func textEdge(_ screen: CGImage) -> Int {
+        let area = pixels(CGRect(x: 390, y: 280, width: 170, height: 40))
+        let now = bytes(screen.cropping(to: area)!), before = bytes(reference.cropping(to: area)!)
+        func isWhite(_ all: [UInt8], _ p: Int) -> Bool { (0..<3).allSatisfy { all[p + $0] > 170 } }
+        return stride(from: 0, to: now.count, by: 4).count { isWhite(now, $0) && !isWhite(before, $0) }
+    }
+
+    for dark in [false, true] {
+        let name = dark ? "dark" : "light"
+        setDark(dark)
+        reference = try await grab()
+        func drawAll(_ x: CGFloat) throws {
+            try key(kVK_ANSI_1)
+            try click(x, 240)
+            try type("Best day")
+            try key(kVK_Escape)
+            try key(kVK_ANSI_2)
+            try drag(at(x, 330), at(x + 140, 290))
+            try key(kVK_ANSI_3)
+            try drag(CGRect(x: x, y: 380, width: 140, height: 80))
+        }
+        try open()
+        try drag(selection)
+        try drawAll(first.minX)
+        try move(1000, 700)
+        let off = try await seen()
+        try await save("outline-off-\(name)", around)
+        try key(kVK_ANSI_O)
+        let on = try await seen()
+        check(same(marks(off), marks(on)), "\(name): O leaves the marks that are there as they are")
+        check(!same(button(off), button(on)), "\(name): and lights up its button")
+        try drawAll(second.minX)
+        try move(1000, 700)
+        let both = try await seen()
+        try await save("outline-on-\(name)", around)
+        let edges = (edge(first, both), edge(second, both))
+        check(edges.0 == 0 && edges.1 > 0.8, "\(name): only the second box has an edge \(edges)")
+        try key(kVK_ANSI_Z, .maskCommand)
+        let undone = try await seen()
+        check(drawn(second, both) > 0 && drawn(second, undone) == 0 && drawn(first, undone) > 0, "\(name): ⌘Z takes back only the last box")
+        check(same(button(both), button(undone)), "\(name): and not the switch")
+        try key(kVK_ANSI_Z, shortcut)
+        let redone = try await seen()
+        check(same(marks(both), marks(redone)) && same(button(both), button(redone)), "\(name): ⇧⌘Z brings it back as it was")
+        if !dark { try key(kVK_ANSI_O) } // off for the next round, on for what follows the last
+        let copy = try copied { try key(kVK_Return) }
+        check(same(copy?.cropping(to: pixels(CGRect(origin: .zero, size: unshaded.size))), marks(both)), "\(name): the copy has both, exactly as seen")
+    }
+
+    try open()
+    try drag(selection)
+    try drag(first)
+    let again = edge(first, try await seen())
+    check(again > 0.8, "the next capture still draws an edge (\(again))")
+    try key(kVK_ANSI_O)
+
+    try drag(second, release: false)
+    let plain = try await seen()
+    try key(kVK_ANSI_O)
+    let outlined = try await seen()
+    check(edge(second, plain) == 0 && edge(second, outlined) > 0.8, "O in a drag shows at once, before the mouse moves")
+    try mouse(.leftMouseUp, at(second.maxX, second.maxY))
+    check(same(marks(outlined), marks(try await seen())), "and letting go keeps what was shown")
+    try key(kVK_ANSI_O)
+    try key(kVK_Escape)
+    closes("Escape closes")
+
+    try open()
+    try drag(selection)
+    try key(kVK_ANSI_3)
+    try drag(at(400, 300), at(500, 400), release: false)
+    let red = try await seen()
+    try key(kVK_ANSI_C)
+    let yellow = try await seen()
+    check(!same(marks(red), marks(yellow)), "C in a drag shows at once too")
+    let held = try copied { try key(kVK_Return) }
+    try mouse(.leftMouseUp, at(500, 400))
+    check(same(held?.cropping(to: pixels(CGRect(origin: .zero, size: unshaded.size))), marks(yellow)), "and Return in the drag copies what was shown")
+
+    try open()
+    try drag(selection)
+    for _ in 0..<3 { try key(kVK_ANSI_C) } // red again
+    try key(kVK_ANSI_1)
+    try click(400, 300)
+    try type("Selected")
+    try move(1000, 700)
+    let typing = try await seen()
+    try click(outlineButton.x, outlineButton.y)
+    try move(1000, 700)
+    let switched = try await seen()
+    let edges = (textEdge(typing), textEdge(switched))
+    check(edges.0 == 0 && edges.1 > 200, "the button gives the text being typed an edge \(edges)")
+    check(!same(button(typing), button(switched)), "and lights up")
+    try type(" t")
+    let before = textEdge(try await seen())
+    try key(kVK_ANSI_O) // the real key, which `type` does not press. Only one: two stolen ones would cancel out
+    let longer = try await seen()
+    let after = textEdge(longer)
+    check(after > before + 30, "typing goes on, and the O key types its letter (\(before), then \(after))")
+    check(same(button(switched), button(longer)), "and leaves the switch alone")
+    try key(kVK_Escape)
+    try key(kVK_ANSI_O)
+    check(same(button(typing), button(try await seen())), "O turns it off for the next mark")
+
+    // The text has an edge and the setting is off. The first click must change the text, the second also the setting.
+    try click(430, 300)
+    try move(1000, 700)
+    check(same(button(switched), button(try await seen())), "a text that is opened again shows its own outline")
+    try key(kVK_ANSI_A, .maskCommand)
+    pump(0.1)
+    try await save("outline-selected-on", around)
+    try click(outlineButton.x, outlineButton.y)
+    try move(1000, 700)
+    pump(0.1)
+    try await save("outline-selected-off", around)
+    try key(kVK_RightArrow) // the colour of a selection would hide an edge
+    let cleared = try await seen()
+    check(textEdge(cleared) == 0 && same(button(typing), button(cleared)), "the button takes the edge off it (\(textEdge(cleared)))")
+    try click(outlineButton.x, outlineButton.y)
+    try key(kVK_Escape)
+    try key(kVK_ANSI_3)
+    try drag(second)
+    try move(1000, 700)
+    let last = try await seen()
+    check(textEdge(last) > 200 && same(button(switched), button(last)), "and gives it back (\(textEdge(last)))")
+    check(edge(second, last) > 0.8, "and the next new mark follows that choice")
+    try key(kVK_ANSI_O)
+    try key(kVK_Escape)
+    closes("Escape closes, with the outline off")
 }
 
 /// Two copies of a picture that differs only under the blur must be the same.
@@ -402,7 +562,8 @@ func failedCopy(_ reference: CGImage) async throws {
     try key(kVK_ANSI_X, shortcut) // gives the overlay the keyboard again
     pump(0.1)
     let both = try copied { try key(kVK_Return) }
-    check(difference(both, reference.cropping(to: pixels(selection)), tolerance: 2) > 3000, "with its marks, and Return copies them")
+    let drawn = difference(both, reference.cropping(to: pixels(selection)), tolerance: 2)
+    check(drawn > 3000, "with its marks, and Return copies them (\(drawn) pixels)")
 }
 
 func windows() async throws {
@@ -672,8 +833,8 @@ func keyboard() async throws {
 
     try open()
     try drag(selection)
-    try move(618, 627)
-    try move(620, 629)
+    try move(outlineButton.x - 2, outlineButton.y - 2)
+    try move(outlineButton.x, outlineButton.y)
     pump(0.2)
     try await save("toolbar-hint", CGRect(x: 500, y: 590, width: 350, height: 110))
     try key(kVK_Escape)

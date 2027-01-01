@@ -8,7 +8,7 @@ final class Editor: NSObject, StageInput, NSTextViewDelegate {
         /// The mark being edited, or nil for a new one.
         let index: Int?
         let topLeft: CGPoint
-        var colour: Colour
+        var style: MarkStyle
     }
 
     private enum Action {
@@ -27,6 +27,7 @@ final class Editor: NSObject, StageInput, NSTextViewDelegate {
         scale: picture.scale,
         onTool: { [weak self] in self?.choose($0) },
         onColour: { [weak self] in self?.nextColour() },
+        onOutline: { [weak self] in self?.toggleOutline() },
         onCopy: { [weak self] in self?.finish() }
     )
 
@@ -43,6 +44,10 @@ final class Editor: NSObject, StageInput, NSTextViewDelegate {
     private var colour = Colour(rawValue: UserDefaults.standard.string(forKey: "colour") ?? "") ?? .red {
         didSet { UserDefaults.standard.set(colour.rawValue, forKey: "colour") }
     }
+    private var outlined = UserDefaults.standard.bool(forKey: "outlined") {
+        didSet { UserDefaults.standard.set(outlined, forKey: "outlined") }
+    }
+    private var style: MarkStyle { MarkStyle(colour: colour, outlined: outlined) }
 
     init(
         _ picture: Picture, on stage: Stage,
@@ -63,7 +68,6 @@ final class Editor: NSObject, StageInput, NSTextViewDelegate {
         toolbar.setFrameOrigin(ToolbarPlacement.origin(
             for: toolbar.frame.size, target: picture.rect, in: overlay.view.bounds
         ))
-        toolbar.show(tool, colour)
         overlay.makeKey()
         refresh()
     }
@@ -106,10 +110,10 @@ final class Editor: NSObject, StageInput, NSTextViewDelegate {
         case .draw(let tool):
             draft = history.marks + [mark(tool, from: start, to: end)]
         case .text(let index):
-            guard case .text(let string, let topLeft, let colour) = history.marks[index] else { return }
+            guard case .text(let string, let topLeft, let style) = history.marks[index] else { return }
             draft = history.marks
             let frame = Markup.textFrame(string, topLeft: topLeft + (end - start)).reachable(in: canvas.bounds)
-            draft?[index] = .text(string, topLeft: CGPoint(x: frame.minX, y: frame.maxY), colour)
+            draft?[index] = .text(string, topLeft: CGPoint(x: frame.minX, y: frame.maxY), style)
         case .reselect:
             return onReselect(press)
         case .none:
@@ -144,10 +148,10 @@ final class Editor: NSObject, StageInput, NSTextViewDelegate {
 
     private func mark(_ tool: Tool, from start: CGPoint, to end: CGPoint) -> Mark {
         switch tool {
-        case .arrow: .arrow(from: start, to: end, colour)
-        case .box: .box(CGRect(from: start, to: end), colour)
+        case .arrow: .arrow(from: start, to: end, style)
+        case .box: .box(CGRect(from: start, to: end), style)
         case .blur: .blur(CGRect(from: start, to: end))
-        case .text: .text("", topLeft: end, colour)
+        case .text: .text("", topLeft: end, style)
         }
     }
 
@@ -170,7 +174,11 @@ final class Editor: NSObject, StageInput, NSTextViewDelegate {
         case kVK_ANSI_3: choose(.box)
         case kVK_ANSI_4: choose(.blur)
         default:
-            if event.charactersIgnoringModifiers?.lowercased() == "c" { nextColour() }
+            switch event.charactersIgnoringModifiers?.lowercased() {
+            case "c": nextColour()
+            case "o": toggleOutline()
+            default: break
+            }
         }
     }
 
@@ -201,10 +209,23 @@ final class Editor: NSObject, StageInput, NSTextViewDelegate {
     }
 
     private func nextColour() {
-        colour = (typing?.colour ?? colour).next
-        typing?.colour = colour
+        colour = (typing?.style.colour ?? colour).next
+        typing?.style.colour = colour
         typing?.field.show(colour)
+        restyleDraft()
         refresh()
+    }
+
+    private func toggleOutline() {
+        outlined = !(typing?.style.outlined ?? outlined)
+        typing?.style.outlined = outlined
+        restyleDraft()
+        refresh()
+    }
+
+    /// A drag under way takes the new style at once, not at the next move of the mouse.
+    private func restyleDraft() {
+        if let press { move(to: press.current) }
     }
 
     private func finish() {
@@ -220,7 +241,7 @@ final class Editor: NSObject, StageInput, NSTextViewDelegate {
     func takeKeyboard() { stage.overlay(for: picture.display).makeKey() }
 
     private func refresh() {
-        toolbar.show(tool, typing?.colour ?? colour)
+        toolbar.show(tool, typing?.style ?? style)
         canvas.marks = draft ?? marksWithTyping()
         if let typing {
             var frame = Markup.textFrame(typing.field.string, topLeft: typing.topLeft)
@@ -235,13 +256,13 @@ final class Editor: NSObject, StageInput, NSTextViewDelegate {
         let height = Markup.textFrame("", topLeft: .zero).height
         begin(Typing(
             field: TextField("", colour), index: nil,
-            topLeft: CGPoint(x: point.x, y: point.y + height / 2), colour: colour
+            topLeft: CGPoint(x: point.x, y: point.y + height / 2), style: style
         ))
     }
 
     private func beginTyping(editing index: Int) {
-        guard case .text(let string, let topLeft, let colour) = history.marks[index] else { return }
-        begin(Typing(field: TextField(string, colour), index: index, topLeft: topLeft, colour: colour))
+        guard case .text(let string, let topLeft, let style) = history.marks[index] else { return }
+        begin(Typing(field: TextField(string, style.colour), index: index, topLeft: topLeft, style: style))
     }
 
     private func begin(_ new: Typing) {
@@ -269,7 +290,7 @@ final class Editor: NSObject, StageInput, NSTextViewDelegate {
         var marks = history.marks
         let string = typing.field.string
         let isEmpty = string.allSatisfy(\.isWhitespace)
-        let mark = Mark.text(string, topLeft: typing.topLeft, typing.colour)
+        let mark = Mark.text(string, topLeft: typing.topLeft, typing.style)
         switch (typing.index, isEmpty) {
         case (let index?, true): marks.remove(at: index)
         case (let index?, false): marks[index] = mark

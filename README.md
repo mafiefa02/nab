@@ -23,6 +23,7 @@ A window is captured whole, with clear corners, even when another window covers 
 | --- | --- |
 | 1, 2, 3, 4 | Text, Arrow, Box, Blur |
 | C | Next colour |
+| O | Outline on or off, for the next text, arrow or box |
 | Return or ⌘C | Copy and close |
 | Escape | Stop typing, or close without copying |
 | ⌘Z, ⇧⌘Z | Undo, redo |

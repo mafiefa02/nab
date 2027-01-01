@@ -33,12 +33,12 @@ enum Markup {
         }
         for mark in marks {
             switch mark {
-            case .text(let string, let topLeft, let colour):
-                drawText(string, topLeft: topLeft, colour, in: context)
-            case .arrow(let start, let end, let colour):
-                stroke(arrow(from: start, to: end), colour, in: context)
-            case .box(let rect, let colour):
-                stroke(CGPath(rect: rect, transform: nil), colour, in: context)
+            case .text(let string, let topLeft, let style):
+                drawText(string, topLeft: topLeft, style, in: context)
+            case .arrow(let start, let end, let style):
+                stroke(arrow(from: start, to: end), style, in: context)
+            case .box(let rect, let style):
+                stroke(CGPath(rect: rect, transform: nil), style, in: context)
             case .blur(let rect):
                 cover(pixels(under: rect, of: picture), hidden: hidden, of: picture, in: context)
             }
@@ -60,17 +60,18 @@ enum Markup {
         return CGRect(x: topLeft.x, y: topLeft.y - height, width: width, height: height)
     }
 
-    private static func drawText(_ string: String, topLeft: CGPoint, _ colour: Colour, in context: CGContext) {
+    private static func drawText(_ string: String, topLeft: CGPoint, _ style: MarkStyle, in context: CGContext) {
         let frame = textFrame(string, topLeft: topLeft)
         let edge: [NSAttributedString.Key: Any] = [
             .font: font,
-            .strokeColor: NSColor(cgColor: colour.edge) ?? .white,
+            .strokeColor: NSColor(cgColor: style.colour.edge) ?? .white,
             .strokeWidth: 2 * edgeWidth / font.pointSize * 100,
         ]
         NSGraphicsContext.saveGraphicsState()
         NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
         context.setLineJoin(.round)
-        for attributes in [edge, attributes(colour)] {
+        let letters = attributes(style.colour)
+        for attributes in style.outlined ? [edge, letters] : [letters] {
             NSAttributedString(string: string, attributes: attributes)
                 .draw(with: frame, options: .usesLineFragmentOrigin)
         }
@@ -94,10 +95,11 @@ enum Markup {
         return path
     }
 
-    private static func stroke(_ path: CGPath, _ colour: Colour, in context: CGContext) {
+    private static func stroke(_ path: CGPath, _ style: MarkStyle, in context: CGContext) {
         context.setLineCap(.round)
         context.setLineJoin(.round)
-        for (color, width) in [(colour.edge, lineWidth + 2 * edgeWidth), (colour.cgColor, lineWidth)] {
+        let edge = (style.colour.edge, lineWidth + 2 * edgeWidth), line = (style.colour.cgColor, lineWidth)
+        for (color, width) in style.outlined ? [edge, line] : [line] {
             context.addPath(path)
             context.setStrokeColor(color)
             context.setLineWidth(width)

@@ -14,7 +14,7 @@ struct FrozenDisplay {
 struct FrozenScreen {
     let displays: [FrozenDisplay]
     let stack: WindowStack
-    fileprivate let windows: WindowPictures
+    let windows: WindowPictures
 
     func display(at point: CGPoint) -> FrozenDisplay {
         let frame = displays.map(\.frame).display(at: point)
@@ -45,7 +45,7 @@ final class WindowPictures {
     private var queue: [Part] = []
 
     /// macOS takes one picture after the other, so the order of these calls decides how close to the still each one is.
-    fileprivate func add(_ window: Window, _ take: @escaping () async -> Picture?) {
+    func add(_ window: Window, _ take: @escaping () async -> Picture?) {
         let before = queue.dropLast(Self.atOnce - 1).last
         let part = Part {
             _ = await before?.value

@@ -49,23 +49,23 @@ struct PickingTests {
         #expect(stack.windows.map(\.isCovered) == [false, false, true, true])
     }
 
-    @Test @MainActor func aWindowIsCutFromTheStillInItsOwnShape() throws {
-        func image(_ pixels: [[UInt8]]) throws -> CGImage {
-            let context = try #require(CGContext(
-                data: nil, width: 3, height: 1, bitsPerComponent: 8, bytesPerRow: 12,
-                space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-            ))
-            for (index, byte) in pixels.joined().enumerated() { context.data?.storeBytes(of: byte, toByteOffset: index, as: UInt8.self) }
-            return try #require(context.makeImage())
+    @Test func aFadingMenuOfOurOwnCoversNothing() {
+        let frame = CGRect(x: 0, y: 0, width: 300, height: 300)
+        func menu(of pid: pid_t) -> [CFString: Any] {
+            [kCGWindowNumber: CGWindowID(1), kCGWindowLayer: Int(CGWindowLevelForKey(.popUpMenuWindow)), kCGWindowOwnerPID: pid,
+             kCGWindowBounds: frame.dictionaryRepresentation]
         }
-        let frame = CGRect(x: 0, y: 0, width: 3, height: 1)
-        let still = try image([[10, 20, 30, 255], [40, 50, 60, 255], [70, 80, 90, 255]])
-        let own = try image([[0, 0, 0, 0], [100, 100, 100, 128], [200, 200, 200, 255]])
-        let display = FrozenDisplay(frame: frame, visibleFrame: frame, scale: 1, image: still)
-        let selection = try #require(Selection(frame, on: frame, scale: 1))
-        let picture = try #require(Picture(cropping: display, to: selection, shapedBy: own))
-        let bytes = try #require(picture.image.dataProvider?.data as Data?)
-        #expect(Array(bytes.prefix(12)) == [0, 0, 0, 0, 100, 100, 100, 128, 70, 80, 90, 255])
+        let window: [CFString: Any] = [kCGWindowNumber: CGWindowID(2), kCGWindowLayer: 0, kCGWindowBounds: frame.dictionaryRepresentation]
+        #expect(WindowStack(list: [menu(of: getpid()), window], primaryHeight: 900).windows.map(\.isCovered) == [false])
+        #expect(WindowStack(list: [menu(of: 1), window], primaryHeight: 900).windows.map(\.isCovered) == [true])
+    }
+
+    @Test func aWindowThatIsFadingInIsNotCutFromTheStill() {
+        let window: [CFString: Any] = [
+            kCGWindowNumber: CGWindowID(1), kCGWindowLayer: 0, kCGWindowAlpha: 0.5,
+            kCGWindowBounds: CGRect(x: 0, y: 0, width: 300, height: 300).dictionaryRepresentation,
+        ]
+        #expect(WindowStack(list: [window], primaryHeight: 900).windows.map(\.isCovered) == [true])
     }
 
     @Test func aWindowMovesBesideAnotherOnTheRoomierSide() {

@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import Testing
 @testable import Nab
 
@@ -29,6 +30,62 @@ struct PickingTests {
         // A 1080 pt display to the left whose top is 200 pt above the primary's.
         let onSecond = CGRect(x: -1900, y: -200, width: 400, height: 300)
         #expect(WindowStack.appKitFrame(onSecond, primaryHeight: 900) == CGRect(x: -1900, y: 800, width: 400, height: 300))
+    }
+
+    @Test func aWindowIsCoveredByAnythingInFrontButThePointer() {
+        func entry(_ id: CGWindowID, _ frame: CGRect, layer: Int = 0, alpha: Double = 1) -> [CFString: Any] {
+            [kCGWindowNumber: id, kCGWindowLayer: layer, kCGWindowAlpha: alpha, kCGWindowBounds: frame.dictionaryRepresentation]
+        }
+        let stack = WindowStack(list: [
+            entry(1, CGRect(x: 50, y: 50, width: 20, height: 20), layer: Int(CGWindowLevelForKey(.cursorWindow))),
+            entry(2, CGRect(x: 0, y: 0, width: 900, height: 900), alpha: 0),
+            entry(3, CGRect(x: 500, y: 0, width: 200, height: 50), layer: 101), // a menu
+            entry(4, CGRect(x: 0, y: 0, width: 300, height: 300)),
+            entry(5, CGRect(x: 300, y: 0, width: 200, height: 300)), // side by side with 4 and the menu
+            entry(6, CGRect(x: 600, y: 0, width: 200, height: 300)),
+            entry(7, CGRect(x: 290, y: 0, width: 100, height: 300)),
+        ], primaryHeight: 900)
+        #expect(stack.windows.map(\.id) == [4, 5, 6, 7])
+        #expect(stack.windows.map(\.isCovered) == [false, false, true, true])
+    }
+
+    @Test func aFadingMenuOfOurOwnCoversNothing() {
+        let frame = CGRect(x: 0, y: 0, width: 300, height: 300)
+        func menu(of pid: pid_t) -> [CFString: Any] {
+            [kCGWindowNumber: CGWindowID(1), kCGWindowLayer: Int(CGWindowLevelForKey(.popUpMenuWindow)), kCGWindowOwnerPID: pid,
+             kCGWindowBounds: frame.dictionaryRepresentation]
+        }
+        let window: [CFString: Any] = [kCGWindowNumber: CGWindowID(2), kCGWindowLayer: 0, kCGWindowBounds: frame.dictionaryRepresentation]
+        #expect(WindowStack(list: [menu(of: getpid()), window], primaryHeight: 900).windows.map(\.isCovered) == [false])
+        #expect(WindowStack(list: [menu(of: 1), window], primaryHeight: 900).windows.map(\.isCovered) == [true])
+    }
+
+    @Test func aWindowThatIsFadingInIsNotCutFromTheStill() {
+        let window: [CFString: Any] = [
+            kCGWindowNumber: CGWindowID(1), kCGWindowLayer: 0, kCGWindowAlpha: 0.5,
+            kCGWindowBounds: CGRect(x: 0, y: 0, width: 300, height: 300).dictionaryRepresentation,
+        ]
+        #expect(WindowStack(list: [window], primaryHeight: 900).windows.map(\.isCovered) == [true])
+    }
+
+    @Test func theDockCoversOnlyItsStrip() {
+        // Measured down from the top, as macOS lists them. The Dock's own window is as large as the display.
+        let display = CGRect(x: 0, y: 0, width: 1440, height: 900)
+        func entry(_ id: CGWindowID, _ frame: CGRect, layer: Int = 0) -> [CFString: Any] {
+            [kCGWindowNumber: id, kCGWindowLayer: layer, kCGWindowBounds: frame.dictionaryRepresentation]
+        }
+        let list = [
+            entry(1, display, layer: Int(CGWindowLevelForKey(.dockWindow))),
+            entry(2, CGRect(x: 0, y: 100, width: 700, height: 720)), // ends where the Dock begins
+            entry(3, CGRect(x: 800, y: 100, width: 600, height: 721)),
+        ]
+        func covered(_ visible: CGRect) -> [Bool] {
+            WindowStack(list: list, primaryHeight: 900, visibleFrames: [display: visible]).windows.map(\.isCovered)
+        }
+        #expect(covered(CGRect(x: 0, y: 80, width: 1440, height: 790)) == [false, true])
+        #expect(covered(CGRect(x: 60, y: 0, width: 1380, height: 870)) == [true, false])
+        // A Dock that hides itself shows for a moment, and macOS does not say where.
+        #expect(covered(CGRect(x: 0, y: 0, width: 1440, height: 870)) == [true, true])
     }
 
     @Test func aWindowMovesBesideAnotherOnTheRoomierSide() {

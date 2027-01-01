@@ -10,5 +10,6 @@
 | [Past screenshots](history.md) | `history` |
 | [Settings](settings.md) | `settings` |
 | [First launch](onboarding.md) | `onboarding` |
+| [The screen stays frozen](freeze.md) | `freeze` |
 
 Every scenario starts a fresh Nab over our own backdrop and needs `verify doctor` to pass. Each one also checks that Nab is still running, that no key reached the app in front, and that the app in front never changed.

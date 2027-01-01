@@ -34,6 +34,7 @@ func problems() -> [String] {
     if !shortcutIsFree() { found.append("⇧⌘X is already taken by another app.") }
     if !CGPreflightScreenCaptureAccess() { found.append("this terminal has no Screen Recording permission.") }
     if !CGPreflightPostEventAccess() || !AXIsProcessTrusted() { found.append("this terminal has no Accessibility permission.") }
+    if let owner = systemAlert() { found.append(alertText(owner)) }
     if NSScreen.screens.count != 1 { found.append("\(NSScreen.screens.count) displays are connected. The scenarios are written for one.") }
     if W < 1280 || H < 800 { found.append("the display is \(Int(W))x\(Int(H)) pt. The scenarios need 1280x800.") }
     return found
@@ -50,7 +51,10 @@ var pointerBefore = CGPoint.zero
 var appBefore: NSRunningApplication?
 var keepAlive: [Any] = []
 
+private var alertWatch: Timer?
+
 func finish(_ code: Int32) -> Never {
+    alertWatch?.invalidate() // stopApp runs the run loop, which could end up here again
     releaseInput()
     stopApp()
     coverWindow.orderOut(nil)
@@ -95,6 +99,9 @@ func run(_ names: [String]) async {
     }
     try? "\(getpid())".write(to: state.appendingPathComponent("harness.pid"), atomically: true, encoding: .utf8)
 
+    alertWatch = Timer(timeInterval: 0.1, repeats: true) { _ in MainActor.assumeIsolated { stopOnSystemAlert() } }
+    RunLoop.main.add(alertWatch!, forMode: .common)
+
     do {
         try waitForQuiet()
         try Snapshot.current().save(to: backupFile)
@@ -135,7 +142,7 @@ func run(_ names: [String]) async {
 }
 
 let arguments = Array(CommandLine.arguments.dropFirst())
-do {
+func start() async throws {
     switch arguments.first {
     case "doctor": exit(doctor() ? 0 : 2)
     case "run": await run(Array(arguments.dropFirst()))
@@ -158,7 +165,16 @@ do {
         kill(pid, SIGCONT)
     default: exit(64)
     }
-} catch {
-    print("FAILED:", error)
-    exit(1)
 }
+
+Task {
+    do {
+        try await start()
+        exit(0)
+    } catch {
+        print("FAILED:", error)
+        exit(1)
+    }
+}
+// AppKit can stop the run loop. With `await` up here, Swift would then end the run without a word, as if all had passed.
+while true { RunLoop.main.run() }

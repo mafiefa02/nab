@@ -15,9 +15,6 @@ final class Picker: StageInput {
     private var pointer = NSEvent.mouseLocation
     private var press: Press?
     private var highlighted: Window?
-    /// The window whose own picture is on show, or was tried.
-    private var previewed: Window?
-    private var isPreviewing = false
 
     /// `press` carries over a drag that began in the editor.
     init(_ screen: FrozenScreen, on stage: Stage, press: Press? = nil, onPick: @escaping (Target) -> Void) {
@@ -94,32 +91,18 @@ final class Picker: StageInput {
     private func highlight(_ window: Window?) {
         if let window, window == highlighted { return }
         highlighted = window
-        previewed = nil
         let isFullScreen = window.map { window in screen.displays.contains { window.frame.contains($0.frame) } } ?? false
         stage.highlight(window?.frame, cornerRadius: isFullScreen ? 0 : 16)
-        preview()
+        if let window { preview(window) }
     }
 
-    /// Shows the highlighted window's own picture once it arrives, so a covered window is seen whole.
-    /// One capture at a time: racing over many windows only ever leaves the last one to do.
-    private func preview() {
-        guard !isPreviewing else { return }
-        isPreviewing = true
+    /// Shows the window's own picture, so a covered window is seen whole. Right after the shortcut it may be a moment away.
+    private func preview(_ window: Window) {
         Task { [weak self, screen] in
-            while let window = self?.windowToPreview {
-                let pictures = await ScreenFreezer.pictures(of: window, in: screen)
-                self?.show(pictures, of: window)
-            }
-            self?.isPreviewing = false
+            let pictures = await screen.pictures(of: window)
+            guard let self, window == highlighted, !isDone else { return }
+            for picture in pictures { stage.overlay(for: picture.display).view.show(picture) }
         }
-    }
-
-    private var windowToPreview: Window? { highlighted == previewed || isDone ? nil : highlighted }
-
-    private func show(_ pictures: [Picture], of window: Window) {
-        guard window == highlighted, !isDone else { return }
-        previewed = window
-        for picture in pictures { stage.overlay(for: picture.display).view.show(picture) }
     }
 
     /// Something was picked or cancelled, so the stage is no longer ours to draw on.
@@ -152,10 +135,7 @@ final class Picker: StageInput {
     private func pickHighlighted() {
         guard let highlighted else { return }
         // A window across two displays is edited on the one that shows most of it.
-        let display = screen.displays.max {
-            $0.frame.intersection(highlighted.frame).area < $1.frame.intersection(highlighted.frame).area
-        }
-        if let display { onPick(.window(highlighted, display)) }
+        if let display = screen.displays.showingMost(of: highlighted.frame) { onPick(.window(highlighted, display)) }
     }
 
     private func pickDisplay() {

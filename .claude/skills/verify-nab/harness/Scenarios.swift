@@ -8,7 +8,7 @@ struct Scenario {
     let body: () async throws -> Void
 }
 
-let publicScenarios = ["area", "editor", "windows", "keyboard", "menu", "history", "settings", "onboarding"]
+let publicScenarios = ["area", "editor", "windows", "keyboard", "menu", "history", "settings", "onboarding", "freeze"]
 let scenarios: [String: Scenario] = [
     "area": Scenario(body: area),
     "editor": Scenario(body: editor),
@@ -18,11 +18,33 @@ let scenarios: [String: Scenario] = [
     "history": Scenario(covered: false, body: history),
     "settings": Scenario(covered: false, body: settings),
     "onboarding": Scenario(covered: false, launches: false, body: onboarding),
+    "freeze": Scenario(covered: false, body: freeze),
+    // Measurements behind `freeze`. See features/freeze.md.
+    "_freeze-shadow": Scenario(covered: false, body: touching),
+    "_freeze-times": Scenario(covered: false, body: freezeTimes),
+    "_freeze-still": Scenario(covered: false, body: freezeStill),
+    "_freeze-cold": Scenario(covered: false, body: freezeCold),
+    "_freeze-idle": Scenario(covered: false, body: freezeAfterIdle),
+    "_freeze-memory": Scenario(covered: false, body: freezeMemory),
+    "_freeze-layers": Scenario(covered: false, body: freezeLayers),
     // For prove-restore only.
     "_copy": Scenario(body: overwriteClipboard),
     "_broken": Scenario { try await overwriteClipboard(); throw Abort("broken on purpose") },
     "_hold": Scenario { try await overwriteClipboard(); pump(30) },
+    // Both must end with STOPPED. See "Alerts of macOS" in SKILL.md.
+    "_alert": Scenario { try showAlert(); pump(3); check(false, "an alert stops the run") },
+    "_alert-click": Scenario { try showAlert(); sleep(1); try click(60, 800); check(false, "an alert stops a click") },
 ]
+
+/// An alert of our own that asks for nothing and closes by itself. macOS draws it like the ones that ask for a permission.
+func showAlert() throws {
+    let text = [
+        kCFUserNotificationAlertHeaderKey: "Nab is being tested", kCFUserNotificationAlertMessageKey: "This closes by itself.",
+    ] as CFDictionary
+    guard CFUserNotificationCreate(nil, 4, CFOptionFlags(kCFUserNotificationNoteAlertLevel), nil, text) != nil else {
+        throw Abort("could not show an alert")
+    }
+}
 
 func overwriteClipboard() async throws {
     try open()
@@ -343,23 +365,27 @@ func failedCopy(_ reference: CGImage) async throws {
         return children(process, kAXWindowsAttribute).lazy.compactMap(find).first
     }
 
-    try open()
-    try drag(selection)
-    try key(kVK_ANSI_3)
-    try drag(at(400, 300), at(500, 400))
-    try drag(at(600, 300), at(700, 400))
-    let hog = Process()
-    hog.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
-    hog.arguments = ["hog", "\(app!.processIdentifier)"]
-    try hog.run()
-    pump(0.2)
-    try key(kVK_Return)
-    pump(1)
-    hog.terminate()
-    hog.waitUntilExit()
-    kill(app!.processIdentifier, SIGCONT)
-    _ = waitUntil(1.5) { alertButton() != nil }
-    let button = alertButton()
+    // The hog has to hit the moment between clearing the clipboard and writing to it, and sometimes misses.
+    var button: AXUIElement?
+    for _ in 1...3 where button == nil {
+        try open()
+        try drag(selection)
+        try key(kVK_ANSI_3)
+        try drag(at(400, 300), at(500, 400))
+        try drag(at(600, 300), at(700, 400))
+        let hog = Process()
+        hog.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+        hog.arguments = ["hog", "\(app!.processIdentifier)"]
+        try hog.run()
+        pump(0.2)
+        try key(kVK_Return)
+        pump(1)
+        hog.terminate()
+        hog.waitUntilExit()
+        kill(app!.processIdentifier, SIGCONT)
+        _ = waitUntil(1.5) { alertButton() != nil }
+        button = alertButton()
+    }
     guard let button else {
         return check(false, "the copy could not be made to fail, so that path was not tested")
     }
@@ -515,7 +541,8 @@ func windows() async throws {
     try key(kVK_Return)
     pump(0.4)
     let gone = try copied { try key(kVK_Return) }
-    check(difference(gone, beforeClosing.cropping(to: pixels(d))) == 0, "a window that has closed is cut from the still")
+    let inside = CGRect(x: 20, y: 40, width: d.width - 40, height: d.height - 70)
+    check(difference(gone?.cropping(to: pixels(inside)), beforeClosing.cropping(to: pixels(inside.offsetBy(dx: d.minX, dy: d.minY)))) == 0, "a window that has closed is copied as it was")
 
     try move(f.midX, f.maxY - 20)
     try open()

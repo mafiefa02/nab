@@ -22,10 +22,14 @@ protocol StageInput: AnyObject {
 final class Stage {
     let overlays: [Overlay]
     weak var input: (any StageInput)?
+    private let windows: WindowPictures
     private let onCancel: () -> Void
     fileprivate let keyboard: KeyboardPointer
 
+    /// The windows' own pictures are taken only while the stage is open.
     init(_ screen: FrozenScreen, onCancel: @escaping () -> Void) {
+        windows = screen.windows
+        windows.start()
         overlays = screen.displays.map(Overlay.init)
         self.onCancel = onCancel
         keyboard = KeyboardPointer(displays: screen.displays.map(\.frame))
@@ -67,6 +71,7 @@ final class Stage {
     }
 
     func close() {
+        windows.cancel()
         input = nil
         keyboard.stopMoving()
         hide()

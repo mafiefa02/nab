@@ -36,7 +36,7 @@ These only measure and print. They are not part of a plain `verify run`.
 
 ## Gotchas
 - The screen around the target is dimmed, so the still is read during a drag over both windows, which shows it as it is. The drag ends where it began and picks nothing.
-- For 0.28 s after the overlay appears, a light crosses the screen around the target. Read other windows after that. The target itself is clear from the first frame.
+- For 0.28 s after the overlay appears, a light crosses the screen around the target, or calms down on its edge when there is none. Read other windows after that. The target itself is clear from the first frame.
 - A number can reach the screen a frame or two after it was drawn, so each time is the earliest the picture can have been taken.
 - macOS blinks a small dot at the top right, above every app. The check leaves it out.
 - A window in plain view must equal the still in every solid pixel. The number alone is not enough, because the rest could be newer. A copy must also be as clear in every pixel as the window itself. On screen, 6 pixels around a round corner are left out, because Nab's outline runs over them.

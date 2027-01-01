@@ -270,6 +270,7 @@ func freeze() async throws {
         let menuBar = at(W / 2, 5)
         try move(menuBar.x, menuBar.y)
         try open()
+        pump(0.3) // until the light on the edge of the display has calmed down
         let first = try await grab()
         var spots = systemSpots()
         pump(2)
@@ -552,6 +553,7 @@ func freezeStill() async throws {
             try move(W / 2, round % 2 == 0 ? 300 : 5)
             if round % 2 == 0 { try move(W / 2, 5) }
             try open()
+            pump(0.3) // until the light on the edge of the display has calmed down
             var last = try await grab()
             for second in 1...4 {
                 pump(1)

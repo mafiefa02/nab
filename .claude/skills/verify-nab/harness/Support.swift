@@ -473,7 +473,7 @@ enum Start {
     case again
 }
 
-func launchApp(_ start: Start = .known, settle: Double = 1.2) throws {
+func launchApp(_ start: Start = .known, settle: Double = 1.2, arguments: [String] = []) throws {
     if start != .again { forgetEverything() }
     if start == .known {
         CFPreferencesSetAppValue("onboarding" as CFString, "done" as CFString, testCopy as CFString)
@@ -481,6 +481,7 @@ func launchApp(_ start: Start = .known, settle: Double = 1.2) throws {
     }
     let process = Process()
     process.executableURL = state.appendingPathComponent("Nab.app/Contents/MacOS/Nab")
+    process.arguments = arguments
     try process.run()
     app = process
     try "\(process.processIdentifier)".write(to: state.appendingPathComponent("app.pid"), atomically: true, encoding: .utf8)

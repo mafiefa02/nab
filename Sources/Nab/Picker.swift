@@ -8,6 +8,9 @@ final class Picker: StageInput {
         case window(Window, FrozenDisplay)
     }
 
+    /// How round the corners of most windows are, until the window's own picture tells.
+    static let usualRadius: CGFloat = 16
+
     private let screen: FrozenScreen
     private let stage: Stage
     private let onPick: (Target) -> Void
@@ -15,6 +18,8 @@ final class Picker: StageInput {
     private var pointer = NSEvent.mouseLocation
     private var press: Press?
     private var highlighted: Window?
+    /// Whether the stage shows `highlighted`, also when that is no window. Not at the start, nor during a drag.
+    private var isShown = false
 
     /// `press` carries over a drag that began in the editor.
     init(_ screen: FrozenScreen, on stage: Stage, press: Press? = nil, onPick: @escaping (Target) -> Void) {
@@ -89,10 +94,11 @@ final class Picker: StageInput {
     }
 
     private func highlight(_ window: Window?) {
-        if let window, window == highlighted { return }
-        highlighted = window
+        // Again would cut the entrance of the light short.
+        if isShown, window == highlighted { return }
+        (highlighted, isShown) = (window, true)
         let isFullScreen = window.map { window in screen.displays.contains { window.frame.contains($0.frame) } } ?? false
-        stage.highlight(window?.frame, cornerRadius: isFullScreen ? 0 : 16)
+        stage.highlight(window?.frame, as: .window, cornerRadius: isFullScreen ? 0 : Self.usualRadius)
         if let window { preview(window) }
     }
 
@@ -116,9 +122,9 @@ final class Picker: StageInput {
 
     private func showArea() {
         guard let press, press.isDrag else { return }
-        highlighted = nil
-        guard let (selection, display) = area(of: press) else { return stage.highlight(nil) }
-        stage.highlight(selection.rect.offsetBy(dx: display.frame.minX, dy: display.frame.minY))
+        (highlighted, isShown) = (nil, false)
+        guard let (selection, display) = area(of: press) else { return stage.highlight(nil, as: .area) }
+        stage.highlight(selection.rect.offsetBy(dx: display.frame.minX, dy: display.frame.minY), as: .area)
         stage.overlay(for: display).view.showSize(of: selection, near: press.current)
     }
 

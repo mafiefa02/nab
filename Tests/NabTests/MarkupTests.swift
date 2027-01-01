@@ -1,6 +1,8 @@
-import CoreGraphics
+import AppKit
 import Testing
 @testable import Nab
+
+private typealias Picture = Nab.Picture // AppKit has an old type of the same name
 
 @MainActor struct MarkupTests {
     /// Fine black and white stripes, the worst case for hiding detail.
@@ -94,6 +96,81 @@ import Testing
             let greenest = try #require(pixels.map { $0[1] }.max())
             #expect(red > 20, "it is drawn in its own colour")
             #expect(outlined ? greenest > 200 : greenest <= 155, "outlined: \(outlined), greenest: \(greenest)")
+        }
+    }
+
+    /// `mark` drawn by hand: a line of 3 pt, and 1 pt of edge around it when outlined. Every number is written
+    /// out here, so a change in Markup shows. Outlined marks looked exactly like this before the outline was a choice.
+    private func expected(_ tool: Tool, _ style: MarkStyle, on picture: Picture) throws -> CGImage {
+        let (line, edge): (CGColor, CGColor) = switch style.colour {
+        case .red: (CGColor(srgbRed: 1, green: 0.27, blue: 0.23, alpha: 1), CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.9))
+        case .yellow: (CGColor(srgbRed: 1, green: 0.84, blue: 0.04, alpha: 1), CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.7))
+        case .white: (CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 1), CGColor(srgbRed: 0, green: 0, blue: 0, alpha: 0.7))
+        case .black: (CGColor(srgbRed: 0.11, green: 0.11, blue: 0.12, alpha: 1), CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.9))
+        }
+        // The same pixel layout as the copy, or rounding would differ.
+        let space = try #require(picture.image.colorSpace)
+        let context = try #require(CGContext(
+            data: nil, width: picture.image.width, height: picture.image.height, bitsPerComponent: 8, bytesPerRow: 0,
+            space: space,
+            bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        ))
+        context.scaleBy(x: picture.scale, y: picture.scale)
+        context.draw(picture.image, in: picture.rect)
+        context.setShouldSmoothFonts(false)
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        if tool == .text {
+            let font = NSFont.systemFont(ofSize: 18, weight: .semibold)
+            let letters: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: try #require(NSColor(cgColor: line))]
+            // In percent of the font size. Half of these 2 pt falls inside the letter, which is drawn over it.
+            let around: [NSAttributedString.Key: Any] = [
+                .font: font, .strokeColor: try #require(NSColor(cgColor: edge)), .strokeWidth: 2 / 18.0 * 100,
+            ]
+            NSGraphicsContext.saveGraphicsState()
+            defer { NSGraphicsContext.restoreGraphicsState() }
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: false)
+            for attributes in style.outlined ? [around, letters] : [letters] {
+                NSAttributedString(string: Self.string, attributes: attributes)
+                    .draw(with: Markup.textFrame(Self.string, topLeft: Self.topLeft), options: .usesLineFragmentOrigin)
+            }
+        } else {
+            let path = CGMutablePath()
+            if tool == .box {
+                path.addRect(Self.box)
+            } else {
+                let angle = atan2(Self.end.y - Self.start.y, Self.end.x - Self.start.x)
+                let barbs = [0.5, -0.5].map { CGPoint(x: Self.end.x - 14 * cos(angle + $0), y: Self.end.y - 14 * sin(angle + $0)) }
+                path.addLines(between: [Self.start, Self.end])
+                path.addLines(between: [barbs[0], Self.end, barbs[1]])
+            }
+            let strokes: [(CGColor, CGFloat)] = style.outlined ? [(edge, 5), (line, 3)] : [(line, 3)]
+            for (colour, width) in strokes {
+                context.addPath(path)
+                context.setStrokeColor(colour)
+                context.setLineWidth(width)
+                context.strokePath()
+            }
+        }
+        return try #require(context.makeImage())
+    }
+
+    private static let string = "Hi café\nyou", topLeft = CGPoint(x: 40, y: 80)
+    private static let box = CGRect(x: 40, y: 30, width: 70, height: 40)
+    private static let start = CGPoint(x: 30, y: 25), end = CGPoint(x: 150, y: 70)
+
+    @Test(arguments: Colour.allCases, [Tool.text, .arrow, .box])
+    func everyPixelOfAMarkIsAsExpected(colour: Colour, tool: Tool) throws {
+        for (scale, outlined) in [(1, false), (1, true), (2, false), (2, true)] as [(CGFloat, Bool)] {
+            let style = MarkStyle(colour: colour, outlined: outlined), grey = try picture(hiding: .zero, scale: scale, secret: { _ in })
+            let mark: Mark = switch tool {
+            case .text: .text(Self.string, topLeft: Self.topLeft, style)
+            case .arrow: .arrow(from: Self.start, to: Self.end, style)
+            case .box, .blur: .box(Self.box, style)
+            }
+            let drawn = try bytes(#require(Markup.render(grey, marks: [mark]))), wanted = try bytes(expected(tool, style, on: grey))
+            let wrong = zip(drawn, wanted).count { $0 != $1 }
+            #expect(wrong == 0, "\(scale)x, outlined: \(outlined)")
         }
     }
 

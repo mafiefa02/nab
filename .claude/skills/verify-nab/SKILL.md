@@ -35,7 +35,7 @@ Scenarios are in `harness/Scenarios.swift`, helpers in `harness/Support.swift`. 
 
 - `open()` presses ⇧⌘X and waits for the overlay. `copied { }` returns the picture an action puts on the clipboard.
 - `key`, `type`, `click`, `drag` send real events, and only while the harness is the app in front. If another app comes to the front, the run stops.
-- `save` and `saveCopy` are the only ways to write a picture. They refuse if any window that is not ours is in it. Never write a picture another way.
+- `save` and `saveCopy` are the only ways to write a picture. They refuse if any window that is not ours is in it. Never write a picture another way. `showcase` has its own writers with their own check.
 
 `launchApp(arguments:)` can start Nab with `--reduce-motion` or `--increase-contrast`. Never change these settings of the Mac.
 
@@ -52,6 +52,22 @@ After a change to this, `verify run _alert` and `verify run _alert-click` must b
 Screenshots land in `.build/verify/shots`, or in `--out`. `make clean` deletes the default folder. The printed PASS and FAIL lines are the main proof: each copy is compared with what was on screen. Look at the screenshots too, because a check cannot tell whether something looks right.
 
 A line saying a picture was "not saved" counts as a failure. The line names the window that was in the way. If it was something passing, such as a notification, run that scenario again.
+
+## Showcase
+
+```
+.claude/skills/verify-nab/verify showcase           # everything in docs/media, about two minutes
+.claude/skills/verify-nab/verify showcase keyboard  # a part of it: hero, keyboard or stills
+```
+
+Makes the pictures and films of the README again. Run it after a change that can be seen in them. It takes over the screen like `run`, with the same doctor, clipboard backup and alert watch.
+
+- It drives the real Nab over a made-up desktop: a wallpaper and three windows, in `harness/Scene.swift`. What happens there is in `harness/Showcase.swift`. Never put a real name, product or token in it.
+- The raw files land in `.build/verify/showcase`. Only when every check has passed are they encoded and put in `docs/media`. `copied.png` is byte for byte what Nab put on the clipboard.
+- It refuses a picture or film if a window that is not ours shows over the cover or through its opening. Look at every file before you commit it, because macOS draws its recording dot without a window. The top 24 pt are cut off for that reason.
+- `stills` starts Nab light and then dark, with launch arguments. No setting of the Mac changes. The accent colour is the one that the Mac has.
+
+It needs `ffmpeg` and `ffprobe` (`brew install ffmpeg`), and a display of at least 1440x900 pt. `screencapture` and the rest come with macOS.
 
 ## Cleanup
 

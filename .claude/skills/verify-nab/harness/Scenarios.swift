@@ -31,6 +31,11 @@ let scenarios: [String: Scenario] = [
     "_look": Scenario(launches: false) { try await look([]) },
     "_look-contrast": Scenario(launches: false) { try await look(["--increase-contrast"]) },
     "_look-entrance": Scenario(launches: false, body: recordEntrance),
+    // The media in docs/media. `verify showcase` runs them, in this order.
+    "_showcase-hero": Scenario(launches: false, body: showcaseHero),
+    "_showcase-keyboard": Scenario(launches: false, body: showcaseKeyboard),
+    "_showcase-stills": Scenario(launches: false, body: showcaseStills),
+    "_showcase-windows": Scenario(launches: false, body: showcaseWindows),
     // For prove-restore only.
     "_copy": Scenario(body: overwriteClipboard),
     "_broken": Scenario { try await overwriteClipboard(); throw Abort("broken on purpose") },

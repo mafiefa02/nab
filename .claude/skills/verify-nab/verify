@@ -15,7 +15,7 @@ mkdir -p "$state" && chmod 700 "$state"
 
 usage() {
   cat <<TXT
-usage: verify [--out DIR] doctor | run [area editor windows keyboard menu history settings onboarding freeze] | prove-restore | recover | clean
+usage: verify [--out DIR] doctor | run [area editor windows keyboard menu history settings onboarding freeze] | showcase [hero keyboard stills] | prove-restore | recover | clean
 TXT
   exit 64
 }
@@ -84,6 +84,50 @@ run() {
   return $code
 }
 
+# Makes everything in docs/media again. The harness drives Nab and saves raw files, then ffmpeg encodes them.
+showcase() {
+  local part file scenarios=() raw="$repo/.build/verify/showcase" media="$repo/docs/media"
+  [ $# -gt 0 ] || set -- hero keyboard stills
+  for part in "$@"; do
+    case "$part" in
+      hero | keyboard) scenarios+=("_showcase-$part") ;;
+      stills) scenarios+=(_showcase-stills _showcase-windows) ;;
+      *) usage ;;
+    esac
+  done
+  if ! command -v ffmpeg > /dev/null || ! command -v ffprobe > /dev/null; then
+    echo "REFUSED: showcase needs ffmpeg. Install it with 'brew install ffmpeg'."; exit 2
+  fi
+  NAB_VERIFY_OUT="$raw"
+  rm -rf "$raw"
+  run "${scenarios[@]}" || return
+  mkdir -p "$media"
+  "$harness" icon "$repo/build/Nab.app" "$raw/icon.png" || return 1
+  for file in "$raw"/*.mov; do
+    [ ! -e "$file" ] || encode_film "$file" "$media/$(basename "$file" .mov)" || return 1
+  done
+  cp "$raw"/*.png "$media/" || return 1
+  # Smaller, with the same pixels. Not the copied one, which stays exactly as Nab made it.
+  find "$raw" -name '*.png' ! -name copied.png -exec basename {} \; \
+    | xargs -P 4 -I % ffmpeg -v error -y -i "$raw/%" -pred mixed -compression_level 100 -update 1 "$media/%" || return 1
+  ls -l "$media"
+}
+
+# The end fades into the start, so that the loop has no jump.
+encode_film() {
+  local film="$1" target="$2" fade=0.5 length loop video
+  length="$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$film")" || return 1
+  loop="fps=60,split[all][head];[all]trim=start=$fade,setpts=PTS-STARTPTS[all];[head]trim=end=$fade,setpts=PTS-STARTPTS[head]"
+  loop="$loop;[all][head]xfade=transition=fade:duration=$fade:offset=$(echo "$length - 2 * $fade" | bc)"
+  ffmpeg -v error -y -i "$film" -an -filter_complex \
+    "$loop,scale=1600:-2:flags=lanczos:out_color_matrix=bt709:out_range=tv,format=yuv420p" \
+    -c:v libx264 -preset medium -crf 18 -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv \
+    -movflags +faststart "$target.mp4" & video=$!
+  ffmpeg -v error -y -i "$film" -filter_complex \
+    "$loop,fps=25,scale=1200:-2:flags=lanczos,split[a][b];[a]palettegen=max_colors=256:stats_mode=full[p];[b][p]paletteuse=dither=sierra2_4a:diff_mode=rectangle" \
+    -loop 0 "$target.gif" && wait $video
+}
+
 # Ends runs in every way we can think of, right after Nab has overwritten a
 # clipboard with several items and types, and compares it before and after.
 prove_restore() {
@@ -144,6 +188,7 @@ command="${1:-}"; [ $# -gt 0 ] && shift
 case "$command" in
   doctor) build_harness; "$harness" doctor ;;
   run) run "$@" ;;
+  showcase) showcase "$@" ;;
   prove-restore) prove_restore ;;
   recover) recover ;;
   clean) refuse_if_backup_left; stop_leftover_app; rm -rf "$state" ;;

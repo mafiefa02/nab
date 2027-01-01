@@ -15,7 +15,7 @@ mkdir -p "$state" && chmod 700 "$state"
 
 usage() {
   cat <<TXT
-usage: verify [--out DIR] doctor | run [area editor windows keyboard menu history settings onboarding] | prove-restore | recover | clean
+usage: verify [--out DIR] doctor | run [area editor windows keyboard menu history settings onboarding freeze] | prove-restore | recover | clean
 TXT
   exit 64
 }

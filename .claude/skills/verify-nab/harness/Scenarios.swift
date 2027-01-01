@@ -24,6 +24,7 @@ let scenarios: [String: Scenario] = [
     "_freeze-still": Scenario(covered: false, body: freezeStill),
     "_freeze-cold": Scenario(covered: false, body: freezeCold),
     "_freeze-idle": Scenario(covered: false, body: freezeAfterIdle),
+    "_freeze-memory": Scenario(covered: false, body: freezeMemory),
     "_freeze-layers": Scenario(covered: false, body: freezeLayers),
     // For prove-restore only.
     "_copy": Scenario(body: overwriteClipboard),

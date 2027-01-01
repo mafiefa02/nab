@@ -28,6 +28,7 @@ These only measure and print. They are not part of a plain `verify run`.
 - `_freeze-times`: when the still was taken and the overlay seen, counted from the key press
 - `_freeze-cold`, `_freeze-idle`: the same right after launch, and after 30 s without a capture
 - `_freeze-still`: which pixels change while nothing is highlighted
+- `_freeze-memory`: how much memory the pictures of 4 and of 25 large windows take, and whether it goes away
 - `_freeze-layers`: windows at different levels, and one that fills the display
 
 ## Gotchas

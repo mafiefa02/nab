@@ -612,3 +612,43 @@ func freezeLayers() async throws {
         closes("closed")
     }
 }
+
+/// What the pictures of many large windows cost, and that it goes away again. macOS does not count them as Nab's
+/// own memory, because ScreenCaptureKit hands them over in shared surfaces, so their size comes from vmmap.
+/// The operator's own windows are captured too, below our backdrop, so this is the cost of more windows than it opens.
+func freezeMemory() async throws {
+    func used() throws -> String {
+        let tool = Process(), pipe = Pipe()
+        tool.executableURL = URL(fileURLWithPath: "/usr/bin/vmmap")
+        tool.arguments = ["-summary", "\(app!.processIdentifier)"]
+        tool.standardOutput = pipe
+        tool.standardError = FileHandle.nullDevice
+        try tool.run()
+        let lines = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self).split(separator: "\n")
+        func column(_ name: String, _ index: Int) -> String {
+            lines.first { $0.hasPrefix(name) }.map { line in
+                let values = line.dropFirst(name.count).split(separator: " ")
+                return values.indices.contains(index) ? String(values[index]) : "?"
+            } ?? "none"
+        }
+        return "surfaces \(column("IOSurface", 0)), own \(column("Physical footprint:", 0))"
+    }
+    var windows: [NSWindow] = []
+    defer { for window in windows { window.orderOut(nil) } }
+    for count in [4, 25] {
+        while windows.count < count {
+            let step = CGFloat(windows.count)
+            windows.append(testWindow("Large \(windows.count)", NSRect(x: 60 + step * 10, y: 40, width: 1100, height: 760), .systemTeal))
+        }
+        pump(0.5)
+        try move(W / 2, 5)
+        let before = try used()
+        try open()
+        pump(2)
+        let during = try used()
+        try key(kVK_Escape)
+        closes("closed")
+        pump(1)
+        note("\(count) windows of 1100x788 pt. Before: \(before). With all pictures: \(during). A second after Escape: \(try used())")
+    }
+}

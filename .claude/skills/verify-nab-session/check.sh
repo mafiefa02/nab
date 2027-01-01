@@ -17,13 +17,13 @@ echo "$sum  $jar" | shasum -a 256 -c - >/dev/null || { echo "tla2tools.jar does 
 
 status=0
 synced=$(cat synced-commit)
-if ! git -C "$repo" diff --quiet "$synced" -- Sources/Nab/CaptureController.swift Sources/Nab/Stage.swift Sources/Nab/Editor.swift; then
+if ! git -C "$repo" diff --quiet "$synced" -- Sources/Nab/CaptureController.swift Sources/Nab/Stage.swift Sources/Nab/Editor.swift Sources/Nab/ScreenFreezer.swift; then
   echo "OUT OF DATE  covered code changed since $synced. Compare it with the model before trusting a pass."
   status=2
 fi
 
 workers=$(( ($(sysctl -n hw.ncpu 2>/dev/null || nproc) + 1) / 2 ))
-run() { # name, expected ("pass" or the property that must break), seven switches
+run() { # name, expected ("pass" or the property that must break), eight switches
   cat > "$work/$1.cfg" <<CFG
 SPECIFICATION Spec
 CONSTANTS
@@ -36,7 +36,8 @@ CONSTANTS
   FailedCopyKeepsEdit = $7
   RechecksAfterAlert = $8
   SavesAfterWrite = $9
-INVARIANTS NoStrayOverlay OnlyCurrentTaskIsLive CopyOnly SavedOnlyByCopy
+  CloseStopsQueue = ${10}
+INVARIANTS NoCaptureAfterEnd NoStrayOverlay OnlyCurrentTaskIsLive CopyOnly SavedOnlyByCopy
 PROPERTIES WorkIsKept NeverStuck
 CHECK_DEADLOCK FALSE
 CFG
@@ -52,15 +53,16 @@ CFG
   else echo "MISSED $1  expected: $2"; tail -20 "$out"; touch "$work/failed"; fi
 }
 # Two at a time: each one may take 1 GB. The first is by far the longest, so the others share the second place.
-run current-code          pass                                   TRUE TRUE TRUE TRUE TRUE TRUE TRUE > "$work/first" &
+run current-code          pass                                   TRUE TRUE TRUE TRUE TRUE TRUE TRUE TRUE > "$work/first" &
 {
-  run no-cancelled-check    "is violated"                          FALSE TRUE TRUE TRUE TRUE TRUE TRUE
-  run end-does-not-cancel   "is violated"                          TRUE FALSE TRUE TRUE TRUE TRUE TRUE
-  run hotkey-drops-edit     "WorkIsKept"                           TRUE TRUE FALSE TRUE TRUE TRUE TRUE
-  run drag-drops-edit       "WorkIsKept"                           TRUE TRUE TRUE FALSE TRUE TRUE TRUE
-  run failed-copy-ends      "WorkIsKept"                           TRUE TRUE TRUE TRUE FALSE TRUE TRUE
-  run no-check-after-alert  "NoStrayOverlay is violated"           TRUE TRUE TRUE TRUE TRUE FALSE TRUE
-  run saves-before-write    "SavedOnlyByCopy is violated"         TRUE TRUE TRUE TRUE TRUE TRUE FALSE
+  run no-cancelled-check    "is violated"                          FALSE TRUE TRUE TRUE TRUE TRUE TRUE TRUE
+  run end-does-not-cancel   "is violated"                          TRUE FALSE TRUE TRUE TRUE TRUE TRUE TRUE
+  run hotkey-drops-edit     "WorkIsKept"                           TRUE TRUE FALSE TRUE TRUE TRUE TRUE TRUE
+  run drag-drops-edit       "WorkIsKept"                           TRUE TRUE TRUE FALSE TRUE TRUE TRUE TRUE
+  run failed-copy-ends      "WorkIsKept"                           TRUE TRUE TRUE TRUE FALSE TRUE TRUE TRUE
+  run no-check-after-alert  "NoStrayOverlay is violated"           TRUE TRUE TRUE TRUE TRUE FALSE TRUE TRUE
+  run saves-before-write    "SavedOnlyByCopy is violated"         TRUE TRUE TRUE TRUE TRUE TRUE FALSE TRUE
+  run close-keeps-queue     "NoCaptureAfterEnd is violated"      TRUE TRUE TRUE TRUE TRUE TRUE TRUE FALSE
 } > "$work/others" &
 wait
 cat "$work/first" "$work/others"

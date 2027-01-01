@@ -15,6 +15,7 @@ CONSTANTS
   ReselectNeedsNoMarks, \* TRUE in the code: Editor.press(at:) checks history.marks
   FailedCopyKeepsEdit,  \* TRUE in the code: copy() calls end() only after the write
   SavesAfterWrite,      \* TRUE in the code: copy() calls onCopied(png) only after the write
+  CloseStopsQueue,      \* TRUE in the code: Stage.close() calls windows.cancel()
   RechecksAfterAlert    \* TRUE in the code: guard case .editing = session after the alert
 
 VARIABLES
@@ -23,6 +24,7 @@ VARIABLES
   tasks,     \* id -> [kind, answer, cancelled]
   overlays,  \* stages on screen, named by the freeze task that made them
   stage,     \* the stage the session holds, or 0
+  queues,    \* stages whose windows are still being captured one after the other
   marks,     \* marks in the editor
   writes,    \* clipboard writes
   copies,    \* times the user pressed Copy
@@ -30,7 +32,7 @@ VARIABLES
   alert,     \* the "could not copy" alert is up and the overlays are hidden
   event      \* last step, for reading traces and for WorkIsKept
 
-vars == <<session, current, tasks, overlays, stage, marks, writes, copies, saves, alert, event>>
+vars == <<session, current, tasks, overlays, stage, queues, marks, writes, copies, saves, alert, event>>
 
 Ids == 1..MaxTasks
 Started == DOMAIN tasks
@@ -41,12 +43,14 @@ Add(kind) == [i \in Started \cup {Next1} |->
 
 Init ==
   /\ session = "idle" /\ current = 0 /\ stage = 0 /\ marks = 0
-  /\ tasks = <<>> /\ overlays = {} /\ writes = 0 /\ copies = 0 /\ saves = 0 /\ alert = 0 /\ event = "launch"
+  /\ tasks = <<>> /\ overlays = {} /\ queues = {} /\ writes = 0 /\ copies = 0 /\ saves = 0 /\ alert = 0 /\ event = "launch"
 
-(* end(): cancel the task if there is one, close the stage, go idle. *)
+(* end(): cancel the task if there is one, close the stage with its queue, go idle. Whoever waits for *)
+(* a window gets nothing then. That is an Answer to a task that is already cancelled.                 *)
 End(t) ==
   /\ session' = "idle" /\ current' = 0 /\ stage' = 0 /\ marks' = 0
   /\ overlays' = overlays \ {stage}
+  /\ queues' = IF CloseStopsQueue THEN queues \ {stage} ELSE queues
   /\ tasks' = IF current # 0 /\ EndCancelsTask
               THEN [t EXCEPT ![current].cancelled = TRUE] ELSE t
 
@@ -55,7 +59,7 @@ HotKeyStart ==
   /\ session = "idle" /\ Next1 \in Ids
   /\ tasks' = Add("access") /\ current' = Next1 /\ session' = "freezing"
   /\ event' = "hotkey"
-  /\ UNCHANGED <<overlays, stage, marks, writes, copies, saves, alert>>
+  /\ UNCHANGED <<overlays, stage, queues, marks, writes, copies, saves, alert>>
 
 HotKeyCancel ==
   /\ alert = 0
@@ -74,25 +78,26 @@ Answer(t) ==
   /\ \E a \in (IF tasks[t].kind \in {"access", "freeze"} THEN {"ok", "error"} ELSE {"ok"}):
        tasks' = [tasks EXCEPT ![t].answer = a]
   /\ event' = "answer"
-  /\ UNCHANGED <<session, current, overlays, stage, marks, writes, copies, saves, alert>>
+  /\ UNCHANGED <<session, current, overlays, stage, queues, marks, writes, copies, saves, alert>>
 
 Stale(t) == ChecksCancelled /\ tasks[t].cancelled
 
 ResumeStale(t) ==
   /\ tasks[t].answer \in {"ok", "error"} /\ Stale(t)
   /\ tasks' = Drop(tasks, t) /\ event' = "resume"
-  /\ UNCHANGED <<session, current, overlays, stage, marks, writes, copies, saves, alert>>
+  /\ UNCHANGED <<session, current, overlays, stage, queues, marks, writes, copies, saves, alert>>
 
 (* Nab may record the screen, so the same task goes on to capture it. *)
 ResumeAccess(t) ==
   /\ tasks[t].kind = "access" /\ tasks[t].answer = "ok" /\ ~Stale(t)
   /\ tasks' = [tasks EXCEPT ![t].kind = "freeze", ![t].answer = "none"] /\ event' = "resume"
-  /\ UNCHANGED <<session, current, overlays, stage, marks, writes, copies, saves, alert>>
+  /\ UNCHANGED <<session, current, overlays, stage, queues, marks, writes, copies, saves, alert>>
 
-(* freeze() succeeded: a new Stage goes on screen and select() begins. *)
+(* freeze() succeeded: a new Stage goes on screen and select() begins. The stage starts the queue *)
+(* of window captures. None are asked for before, so a cancelled freeze leaves no queue behind.    *)
 ResumeFreeze(t) ==
   /\ tasks[t].kind = "freeze" /\ tasks[t].answer = "ok" /\ ~Stale(t)
-  /\ overlays' = overlays \cup {t} /\ stage' = t
+  /\ overlays' = overlays \cup {t} /\ stage' = t /\ queues' = queues \cup {t}
   /\ session' = "selecting" /\ current' = 0 /\ marks' = 0
   /\ tasks' = Drop(tasks, t) /\ event' = "resume" /\ UNCHANGED <<writes, copies, saves, alert>>
 
@@ -101,18 +106,23 @@ ResumeError(t) ==
   /\ tasks[t].kind \in {"access", "freeze"} /\ tasks[t].answer = "error" /\ ~Stale(t)
   /\ End(Drop(tasks, t)) /\ event' = "resume" /\ UNCHANGED <<writes, copies, saves, alert>>
 
-(* The picture of the window, which freeze() asked for, is there. Often it was before the pick. *)
-(* The task kept the stage it was started with.                                                 *)
+(* The picture of the window is there. Often the queue had taken it before the pick. *)
+(* The task kept the stage it was started with.                                      *)
 ResumeWindow(t) ==
   /\ tasks[t].kind = "window" /\ tasks[t].answer = "ok" /\ ~Stale(t)
   /\ session' = "editing" /\ current' = 0 /\ stage' = tasks[t].stage /\ marks' = 0
   /\ tasks' = Drop(tasks, t) /\ event' = "resume"
-  /\ UNCHANGED <<overlays, writes, copies, saves, alert>>
+  /\ UNCHANGED <<overlays, queues, writes, copies, saves, alert>>
+
+(* The last window's own picture is there, so nothing more is asked of macOS. *)
+QueueDone(s) ==
+  /\ queues' = queues \ {s} /\ event' = "drained"
+  /\ UNCHANGED <<session, current, tasks, overlays, stage, marks, writes, copies, saves, alert>>
 
 PickArea ==
   /\ session = "selecting"
   /\ session' = "editing" /\ marks' = 0 /\ event' = "pick"
-  /\ UNCHANGED <<current, tasks, overlays, stage, writes, copies, saves, alert>>
+  /\ UNCHANGED <<current, tasks, overlays, stage, queues, writes, copies, saves, alert>>
 
 PickWindow ==
   /\ session = "selecting" /\ Next1 \in Ids
@@ -120,23 +130,23 @@ PickWindow ==
        IF i = Next1 THEN [kind |-> "window", answer |-> "none", cancelled |-> FALSE, stage |-> stage]
        ELSE tasks[i]]
   /\ current' = Next1 /\ session' = "capturingWindow" /\ event' = "pick"
-  /\ UNCHANGED <<overlays, stage, marks, writes, copies, saves, alert>>
+  /\ UNCHANGED <<overlays, stage, queues, marks, writes, copies, saves, alert>>
 
 AddMark ==
   /\ alert = 0 /\ session = "editing" /\ marks < MaxMarks
   /\ marks' = marks + 1 /\ event' = "mark"
-  /\ UNCHANGED <<session, current, tasks, overlays, stage, writes, copies, saves, alert>>
+  /\ UNCHANGED <<session, current, tasks, overlays, stage, queues, writes, copies, saves, alert>>
 
 Undo ==
   /\ alert = 0 /\ session = "editing" /\ marks > 0
   /\ marks' = marks - 1 /\ event' = "undo"
-  /\ UNCHANGED <<session, current, tasks, overlays, stage, writes, copies, saves, alert>>
+  /\ UNCHANGED <<session, current, tasks, overlays, stage, queues, writes, copies, saves, alert>>
 
 (* A drag that starts outside the picture. *)
 Reselect ==
   /\ alert = 0 /\ session = "editing" /\ (ReselectNeedsNoMarks => marks = 0)
   /\ session' = "selecting" /\ marks' = 0 /\ event' = "reselect"
-  /\ UNCHANGED <<current, tasks, overlays, stage, writes, copies, saves, alert>>
+  /\ UNCHANGED <<current, tasks, overlays, stage, queues, writes, copies, saves, alert>>
 
 Copy ==
   /\ alert = 0 /\ session = "editing"
@@ -150,7 +160,7 @@ CopyFails ==
   /\ session = "editing" /\ alert = 0
   /\ IF FailedCopyKeepsEdit
      THEN /\ overlays' = overlays \ {stage} /\ alert' = stage
-          /\ UNCHANGED <<session, current, tasks, stage, marks>>
+          /\ UNCHANGED <<session, current, tasks, stage, queues, marks>>
      ELSE End(tasks) /\ UNCHANGED alert
   /\ saves' = IF SavesAfterWrite THEN saves ELSE saves + 1
   /\ event' = "copyfails" /\ UNCHANGED <<writes, copies>>
@@ -160,7 +170,7 @@ AlertCloses ==
   /\ overlays' = IF session = "editing" \/ ~RechecksAfterAlert
                  THEN overlays \cup {alert} ELSE overlays
   /\ event' = "alertcloses"
-  /\ UNCHANGED <<session, current, tasks, stage, marks, writes, copies, saves>>
+  /\ UNCHANGED <<session, current, tasks, stage, queues, marks, writes, copies, saves>>
 
 Next ==
   \/ HotKeyStart \/ HotKeyCancel \/ Cancel
@@ -168,6 +178,7 @@ Next ==
   \/ CopyFails \/ AlertCloses
   \/ \E t \in Started:
        Answer(t) \/ ResumeStale(t) \/ ResumeAccess(t) \/ ResumeFreeze(t) \/ ResumeError(t) \/ ResumeWindow(t)
+  \/ \E s \in queues: QueueDone(s)
 
 Fair ==
   /\ \A t \in Ids:
@@ -180,6 +191,9 @@ Spec == Init /\ [][Next]_vars /\ Fair
 NoStrayOverlay ==
   overlays = IF session \in {"selecting", "capturingWindow", "editing"} /\ alert = 0
              THEN {stage} ELSE {}
+
+(* Windows are captured only for the session that is open. What a closed one still asked for would hold up the next. *)
+NoCaptureAfterEnd == queues \subseteq (IF session \in {"selecting", "capturingWindow", "editing"} THEN {stage} ELSE {})
 
 (* Only the task that the session holds can still change anything. *)
 OnlyCurrentTaskIsLive ==

@@ -140,12 +140,12 @@ func bytes(_ image: CGImage) -> [UInt8] {
     return result
 }
 
-/// How many pixels differ by more than `tolerance` in any channel. -1 when the sizes differ.
+/// How many pixels differ by more than `tolerance` in any channel, also in how clear they are. -1 when the sizes differ.
 func difference(_ a: CGImage?, _ b: CGImage?, tolerance: Int = 0) -> Int {
     guard let a, let b, a.width == b.width, a.height == b.height else { return -1 }
     let x = bytes(a), y = bytes(b)
     return stride(from: 0, to: x.count, by: 4).count { p in
-        (0..<3).contains { abs(Int(x[p + $0]) - Int(y[p + $0])) > tolerance }
+        (0..<4).contains { abs(Int(x[p + $0]) - Int(y[p + $0])) > tolerance }
     }
 }
 

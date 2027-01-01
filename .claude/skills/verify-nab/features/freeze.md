@@ -6,6 +6,8 @@ There are two kinds of window:
 - Solid, with nothing in front: cut from the still, so it is that moment exactly. Its own picture, which comes later, only gives the shape of its round corners. Glass and blurred parts count as solid, because macOS says they are, so they look as they did on screen.
 - Covered, see-through or fading in: the still cannot show it whole or alone, so all of it is its own picture. Nab asks macOS for these right after the still, front to back, and the window under the pointer next. macOS takes about 40 ms for each. So it is one moment, but a little later than the still.
 
+Nab decides this once for the whole window, also when it is on two displays. A covered window that macOS cannot capture has no picture, and picking it says that it could not be read.
+
 ## Sub-features
 - `press`: the still is from the key press, and the overlay is up soon after
 - `still`: with nothing highlighted, nothing on screen changes
@@ -13,8 +15,8 @@ There are two kinds of window:
 - `copy`: a copied window, area and display show the still
 - `covered`: with 20 windows open, a covered window and the last one are from soon after the still
 - `last`: pointing at the last of 20 windows right after the shortcut shows it whole without a long wait
-- `glass`: a half clear window shows one moment, and nothing of what is behind it
-- `touching`: the shadow of a window beside it is not in the copy
+- `glass`: a half clear window shows one moment, from soon after the still, and nothing of what is behind it
+- `touching`: the shadow of a window beside or above it is not in the copy, also when that one has the keyboard
 - `back`: after going back from the editor to choosing a window, every picture is the same as before
 
 ## How to get to it (user POV)
@@ -30,11 +32,14 @@ These only measure and print. They are not part of a plain `verify run`.
 - `_freeze-still`: which pixels change while nothing is highlighted
 - `_freeze-memory`: how much memory the pictures of 4 and of 25 large windows take, and whether it goes away
 - `_freeze-layers`: windows at different levels, and one that fills the display
+- `_freeze-shadow`: only `touching`, which is also the last part of `freeze`
 
 ## Gotchas
 - A number can reach the screen a frame or two after it was drawn, so each time is the earliest the picture can have been taken.
 - macOS blinks a small dot at the top right, above every app. The check leaves it out.
-- A window in plain view must equal the still in every pixel but its round corners. The number alone is not enough, because the rest could be newer.
+- A window in plain view must equal the still in every solid pixel. The number alone is not enough, because the rest could be newer. A copy must also be as clear in every pixel as the window itself. On screen, 6 pixels around a round corner are left out, because Nab's outline runs over them.
+- The still has no shadows at all, so nothing can fall on a window beside another. macOS 27 leaves them out of a picture of the display too when `ignoreShadowsSingleWindow` is set, whatever `ignoreShadowsDisplay` says.
+- While the Dock is hidden, macOS does not list it. A Dock that hides itself is listed while it shows, with a window as large as the display, and every window then counts as covered.
 - A covered one may be 50 ms newer for each window down to it, and 50 ms more. It may be 50 ms older, two steps of the clock, and no more.
 - The still may be taken up to 200 ms after the key press, and the overlay may take 400 ms.
 - Never press ⇧Tab from nothing in this scenario. The last window of all can be one of the operator's, below our backdrop.

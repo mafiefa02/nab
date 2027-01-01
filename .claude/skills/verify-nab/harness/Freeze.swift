@@ -92,6 +92,8 @@ nonisolated final class Ticker: @unchecked Sendable {
 final class Clock {
     let window: NSWindow
     private let title: CGFloat
+    /// How solid each of its pixels is, from a picture of this window alone. Set by `checkRunning`.
+    fileprivate var shape: [UInt8] = []
 
     init(_ name: String, _ frame: NSRect, _ color: NSColor, _ ticker: Ticker, borderless: Bool = false) {
         window = borderless ? backdrop(level: .normal, frame: frame) : testWindow(name, frame, color)
@@ -114,17 +116,27 @@ final class Clock {
 
     /// The number this window shows in a picture of the screen.
     func read(_ screen: CGImage) -> Int? { Ticker.read(screen, face: CGPoint(x: place.minX, y: place.minY + title), scale: S) }
-    /// How many pixels of this window differ between two pictures of the screen, without its round corners.
+    /// How many solid pixels of this window differ between two pictures of the screen. What is behind its round corners may.
     /// The number alone is not enough: a picture can have its cells from one moment and the rest from another.
-    func unlike(_ a: CGImage?, _ b: CGImage?) -> Int { Self.unlike(a?.cropping(to: pixels(place)), b?.cropping(to: pixels(place))) }
-    /// The same for a copy of this window alone.
-    func unlikeCopy(_ copy: CGImage?, _ screen: CGImage?) -> Int { Self.unlike(copy, screen?.cropping(to: pixels(place))) }
+    func unlike(_ a: CGImage?, _ b: CGImage?) -> Int { unlike(a?.cropping(to: pixels(place)), b?.cropping(to: pixels(place)), isCopy: false) }
+    /// The same for a copy of this window alone, which must also be as solid as the window in every pixel.
+    func unlikeCopy(_ copy: CGImage?, _ screen: CGImage?) -> Int { unlike(copy, screen?.cropping(to: pixels(place)), isCopy: true) }
 
-    private static func unlike(_ a: CGImage?, _ b: CGImage?) -> Int {
-        guard let a, let b else { return -1 }
-        let whole = CGRect(x: 0, y: 0, width: a.width, height: a.height), corner = 32 * S
-        let parts = [whole.insetBy(dx: 0, dy: corner), whole.insetBy(dx: corner, dy: 0)].map { difference(a.cropping(to: $0), b.cropping(to: $0)) }
-        return a.width == b.width && a.height == b.height && !parts.contains(-1) ? parts.reduce(0, +) : -1
+    private func unlike(_ a: CGImage?, _ b: CGImage?, isCopy: Bool) -> Int {
+        guard let a, let b, a.width == b.width, a.height == b.height, shape.count == a.width * a.height else { return -1 }
+        let x = bytes(a), y = bytes(b), width = a.width
+        // On screen, the outline that Nab draws around the window runs over the edge of a round corner.
+        func isOutlined(_ i: Int) -> Bool {
+            let (column, row) = (i % width, i / width)
+            guard min(column, width - 1 - column) < 64, min(row, a.height - 1 - row) < 64 else { return false }
+            return (max(0, row - 6)...min(a.height - 1, row + 6)).contains { y in
+                (max(0, column - 6)...min(width - 1, column + 6)).contains { shape[y * width + $0] < 255 }
+            }
+        }
+        return shape.indices.count { i in
+            if isCopy, x[i * 4 + 3] != shape[i] { return true }
+            return shape[i] == 255 && (0..<3).contains { x[i * 4 + $0] != y[i * 4 + $0] } && (isCopy || !isOutlined(i))
+        }
     }
     /// The number in a copy of this window alone.
     func readCopy(_ copy: CGImage?) -> Int? { copy.flatMap { Ticker.read($0, face: CGPoint(x: 0, y: title), scale: S) } }
@@ -208,7 +220,7 @@ private let pickLimit = 350
 private func same(_ a: Int?, _ b: Int?) -> Bool { a != nil && a == b }
 
 /// Whether the clocks still count on screen, also where another window covers them.
-/// One that has stopped would make every picture of it agree.
+/// One that has stopped would make every picture of it agree. Also learns their shapes.
 private func checkRunning(_ ticker: Ticker, _ clocks: [Clock]) async throws {
     let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
     for clock in clocks {
@@ -222,12 +234,14 @@ private func checkRunning(_ ticker: Ticker, _ clocks: [Clock]) async throws {
         settings.ignoreShadowsSingleWindow = true
         let asked = CACurrentMediaTime()
         let image = try await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: window), configuration: settings)
+        clock.shape = bytes(image).enumerated().filter { $0.offset % 4 == 3 }.map(\.element)
         let age = since(asked, ticker, clock.readCopy(image))
         if !(age.map { $0 > -200 } ?? false) { check(false, "the clock \(clock.window.title) has stopped or cannot be read (\(text(age)))") }
     }
 }
 
 func freeze() async throws {
+    letAppKitKnow(0.2) // for `touching`, because much later the news is gone
     try await withClocks { ticker, left, right in
         /// How much later one picture was taken than another, in milliseconds.
         func gap(_ late: Int?, _ early: Int?) -> Int? {
@@ -251,6 +265,8 @@ func freeze() async throws {
             check(overlay <= overlayLimit, "the overlay is up \(overlay) ms after the key press (\(overlayLimit) allowed)")
         }
 
+        try await checkRunning(ticker, [left, right])
+        check([left, right].allSatisfy { $0.shape.count { $0 < 255 } < 4 * 48 * 48 && $0.shape.contains(0) }, "the test windows are solid but for their round corners")
         let menuBar = at(W / 2, 5)
         try move(menuBar.x, menuBar.y)
         try open()
@@ -411,15 +427,16 @@ func freeze() async throws {
         closes("closed")
         try await checkRunning(ticker, [left, right, front, deep])
         for window in crowd + [front.window, deep.window] { window.orderOut(nil) }
-        try await seeThrough(ticker)
+        try await seeThrough(ticker, still: right, isClose)
         try await touching()
     }
 }
 
 /// A window that is half clear at the bottom. The still shows the desktop through it, so it must come whole from its own picture.
-private func seeThrough(_ ticker: Ticker) async throws {
+/// `still` is a clock beside it that is not highlighted.
+private func seeThrough(_ ticker: Ticker, still: Clock, _ isClose: (Int?, Int?, Int, String) -> Void) async throws {
     let size = Ticker.size
-    let glass = Clock("Glass", NSRect(x: 560, y: 60, width: size.width, height: size.height * 2), .systemPurple, ticker)
+    let glass = Clock("Glass", NSRect(x: 120, y: 60, width: size.width, height: size.height * 2), .systemPurple, ticker)
     defer { glass.window.orderOut(nil) }
     glass.window.isOpaque = false
     glass.window.backgroundColor = .clear
@@ -435,20 +452,27 @@ private func seeThrough(_ ticker: Ticker) async throws {
         try move(glass.center.x, glass.center.y)
         try open()
         pump(0.5)
+        let moment = still.read(try await grab())
         try key(kVK_Return)
         pump(0.3)
         let copy = try copied { try key(kVK_Return) }
         let solid = glass.readCopy(copy), clear = copy.flatMap { Ticker.read($0, face: CGPoint(x: 0, y: top + size.height), scale: S) }
         check(same(solid, clear), "a half clear window is one moment, copy \(round) (solid part \(text(since(pressedAt, ticker, solid))), clear part \(text(since(pressedAt, ticker, clear))) after the key press)")
+        isClose(solid, moment, newest(glass), "and from soon after the still")
         check(copy.map { alpha($0, Int(size.width * S) / 2, Int((top + size.height + 20) * S)) } == 153, "and nothing behind it was copied with it")
     }
 }
 
-/// Two light windows side by side. The copy of the one behind must not have the shadow of the other.
-private func touching() async throws {
+/// Two light windows next to each other. The copy of the one behind must not have the shadow of the other, which is
+/// largest for the window that has the keyboard, and falls down. In plain view, the copy is the still, so a shadow would be in it.
+func touching() async throws {
     let back = testWindow("Back", NSRect(x: 160, y: 200, width: 360, height: 260), .white)
-    defer { back.orderOut(nil) }
+    let front = testWindow("Front", NSRect(x: 900, y: 200, width: 360, height: 260), .white)
+    defer { back.orderOut(nil); front.orderOut(nil) }
     func copyBack() throws -> CGImage? {
+        front.makeKeyAndOrderFront(nil)
+        letAppKitKnow(0.3)
+        check(front.isKeyWindow, "the window in front has the keyboard")
         let place = frame(back)
         try move(place.midX, place.midY)
         try open()
@@ -457,13 +481,28 @@ private func touching() async throws {
         pump(0.3)
         return try copied { try key(kVK_Return) }
     }
-    pump(0.3)
-    let alone = try copyBack()
-    let front = testWindow("Front", NSRect(x: 520, y: 200, width: 360, height: 260), .white)
-    defer { front.orderOut(nil) }
-    pump(0.3)
-    let beside = try copyBack()
-    check(difference(alone, beside) == 0, "a window that another one touches is copied without its shadow (\(difference(alone, beside)) pixels differ)")
+    let alone = try copyBack(), place = back.frame
+    for (spot, origin) in [
+        ("beside it", CGPoint(x: place.maxX, y: place.minY)), ("above it", CGPoint(x: place.minX, y: place.maxY)),
+        ("beside it with the gap of macOS's tiles", CGPoint(x: place.maxX + 8, y: place.minY)),
+    ] {
+        front.setFrameOrigin(origin)
+        let copy = try copyBack()
+        let differing = difference(alone, copy)
+        check(differing == 0, "a window is copied without the shadow of one \(spot) (\(differing) pixels differ)")
+    }
+    floorWindow.makeKey()
+}
+
+/// Lets this process handle what macOS tells it, such as that it is the app in front. Without that, no window gets the
+/// look and the shadow of the one with the keyboard. Keys and clicks stay where they are.
+private func letAppKitKnow(_ seconds: Double) {
+    let end = Date(timeIntervalSinceNow: seconds)
+    while Date() < end {
+        if let event = NSApp.nextEvent(matching: [.appKitDefined, .systemDefined, .applicationDefined], until: end, inMode: .default, dequeue: true) {
+            NSApp.sendEvent(event)
+        }
+    }
 }
 
 /// All times count from the key press. A number drawn at +20 ms can reach the screen a frame or two later,

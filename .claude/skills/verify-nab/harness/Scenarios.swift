@@ -20,6 +20,7 @@ let scenarios: [String: Scenario] = [
     "onboarding": Scenario(covered: false, launches: false, body: onboarding),
     "freeze": Scenario(covered: false, body: freeze),
     // Measurements behind `freeze`. See features/freeze.md.
+    "_freeze-shadow": Scenario(covered: false, body: touching),
     "_freeze-times": Scenario(covered: false, body: freezeTimes),
     "_freeze-still": Scenario(covered: false, body: freezeStill),
     "_freeze-cold": Scenario(covered: false, body: freezeCold),

@@ -29,7 +29,20 @@ let scenarios: [String: Scenario] = [
     "_copy": Scenario(body: overwriteClipboard),
     "_broken": Scenario { try await overwriteClipboard(); throw Abort("broken on purpose") },
     "_hold": Scenario { try await overwriteClipboard(); pump(30) },
+    // Both must end with STOPPED. See "Alerts of macOS" in SKILL.md.
+    "_alert": Scenario { try showAlert(); pump(3); check(false, "an alert stops the run") },
+    "_alert-click": Scenario { try showAlert(); sleep(1); try click(60, 800); check(false, "an alert stops a click") },
 ]
+
+/// An alert of our own that asks for nothing and closes by itself. macOS draws it like the ones that ask for a permission.
+func showAlert() throws {
+    let text = [
+        kCFUserNotificationAlertHeaderKey: "Nab is being tested", kCFUserNotificationAlertMessageKey: "This closes by itself.",
+    ] as CFDictionary
+    guard CFUserNotificationCreate(nil, 4, CFOptionFlags(kCFUserNotificationNoteAlertLevel), nil, text) != nil else {
+        throw Abort("could not show an alert")
+    }
+}
 
 func overwriteClipboard() async throws {
     try open()

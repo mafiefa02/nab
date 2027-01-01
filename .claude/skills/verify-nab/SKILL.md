@@ -19,7 +19,7 @@ One command builds the app, drives it and cleans up. Paths are relative to the r
 
 `run` builds with `make app`, copies the bundle to `~/Library/Caches/nab-verify`, gives the copy the bundle id `com.mafiefa.nab.verify`, and starts its inner binary. The code is the shipped code. The other id keeps tests away from the user's settings and saved screenshots. Started this way, the app inherits the terminal's Screen Recording permission.
 
-Exit codes: 0 all passed, 1 a check failed, 2 refused to run, 130 interrupted.
+Exit codes: 0 all passed, 1 a check failed, 2 refused to run or stopped by an alert of macOS, 130 interrupted.
 
 ## Doctor
 
@@ -27,7 +27,7 @@ Exit codes: 0 all passed, 1 a check failed, 2 refused to run, 130 interrupted.
 .claude/skills/verify-nab/verify doctor
 ```
 
-Never touches the clipboard or the screen. It refuses when another Nab or Vorssaint is running, ⇧⌘X is taken, a permission is missing, or there is not exactly one display of at least 1280x800 pt. Do not work around a refusal. Never quit the user's apps for them. Ask.
+Never touches the clipboard or the screen. It refuses when another Nab or Vorssaint is running, ⇧⌘X is taken, a permission is missing, macOS shows an alert, or there is not exactly one display of at least 1280x800 pt. Do not work around a refusal. Never quit the user's apps for them. Ask.
 
 ## Drive
 
@@ -38,6 +38,12 @@ Scenarios are in `harness/Scenarios.swift`, helpers in `harness/Support.swift`. 
 - `save` and `saveCopy` are the only ways to write a picture. They refuse if any window that is not ours is in it. Never write a picture another way.
 
 To add a check, extend a scenario and its file in `features/`.
+
+## Alerts of macOS
+
+macOS can ask for a permission at any moment, also in the middle of a run, and a click or Return of the harness could answer it. So a run does not start while an alert is open, and stops when one appears: it looks before every key and click, and ten times a second between them. Do not answer the alert and do not run again until the user has. An alert counts when a process that draws them for macOS owns it, or when it has the level of a modal panel.
+
+After a change to this, `verify run _alert` and `verify run _alert-click` must both print STOPPED. They show an alert of their own that asks for nothing.
 
 ## Evidence
 

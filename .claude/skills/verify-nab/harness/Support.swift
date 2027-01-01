@@ -251,6 +251,34 @@ func saveCopy(_ name: String, _ image: CGImage?, of window: NSWindow) {
     write(image, name)
 }
 
+// MARK: Alerts of macOS
+
+/// Processes that draw alerts for macOS, such as the ones that ask for a permission or a password.
+private let alertOwners: Set = [
+    "UserNotificationCenter", "SecurityAgent", "CoreServicesUIAgent", "universalAccessAuthWarn", "AuthorizationPromptService",
+    "coreautha", "NetAuthAgent", "AuthKitUIMacService", "LaunchPolicyAlertAgent", "loginwindow",
+]
+
+/// Who shows an alert on top of the apps, if anyone. Only the operator may answer one, so no click or key may reach it.
+func systemAlert() -> String? {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    return list.lazy.filter { window in
+        let pid = window[kCGWindowOwnerPID as String] as? pid_t, layer = window[kCGWindowLayer as String] as? Int ?? 0
+        let isAlert = alertOwners.contains(window[kCGWindowOwnerName as String] as? String ?? "")
+            || layer == Int(CGWindowLevelForKey(.modalPanelWindow))
+        return isAlert && layer >= 0 && pid != getpid() && pid != app?.processIdentifier
+    }.map { $0[kCGWindowOwnerName as String] as? String ?? "an unknown process" }.first
+}
+
+/// Ends the run if an alert has come up. Called before every key and click, and ten times a second between them.
+func stopOnSystemAlert() {
+    guard let owner = systemAlert() else { return }
+    print("STOPPED: \(alertText(owner))")
+    finish(2)
+}
+
+func alertText(_ owner: String) -> String { "macOS shows an alert (\(owner)). Nothing may click it for you, so answer it yourself first." }
+
 // MARK: Input
 
 private let source = CGEventSource(stateID: .hidSystemState)
@@ -261,6 +289,7 @@ private var heldButton: CGPoint?
 /// Our Nab comes to the front only when it opens a window of its own, so scenarios say when that is.
 var nabMayBeInFront = false
 private func requireFront() throws {
+    stopOnSystemAlert()
     let front = NSWorkspace.shared.frontmostApplication?.processIdentifier
     guard front == getpid() || nabMayBeInFront && front == app?.processIdentifier else {
         throw Abort("another app came to the front, so no more input is sent")

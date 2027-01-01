@@ -170,6 +170,39 @@ private func changed(_ a: CGImage, _ b: CGImage, except spots: [CGRect] = []) ->
     return count == 0 ? "nothing" : "\(count) pixels by up to \(most), within \(box.applying(.init(scaleX: 1 / S, y: 1 / S)))"
 }
 
+/// How much newer than the still the picture of a covered window may be. The still cannot show it, so Nab asks macOS
+/// for each window right after the still, front to back, and gets one about every 36 ms. The rest is room for a step of the clock.
+private func newest(_ clock: Clock) -> Int {
+    let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+    let windows = list.filter { $0[kCGWindowLayer as String] as? Int == 0 }
+    return 50 * ((windows.firstIndex { $0[kCGWindowNumber as String] as? Int == clock.window.windowNumber } ?? 0) + 2)
+}
+/// How long after the key press the still may be taken. A number can be a frame or two old when it reaches the screen.
+private let prompt = -50...200
+
+/// Equal and readable. Two numbers that cannot be read say nothing.
+private func same(_ a: Int?, _ b: Int?) -> Bool { a != nil && a == b }
+
+/// Whether the clocks still count on screen, also where another window covers them.
+/// One that has stopped would make every picture of it agree.
+private func checkRunning(_ ticker: Ticker, _ clocks: [Clock]) async throws {
+    let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+    for clock in clocks {
+        guard let window = content.windows.first(where: { $0.windowID == CGWindowID(clock.window.windowNumber) }) else {
+            check(false, "the clock \(clock.window.title) is on screen")
+            continue
+        }
+        let settings = SCStreamConfiguration()
+        settings.width = Int(window.frame.width * S)
+        settings.height = Int(window.frame.height * S)
+        settings.ignoreShadowsSingleWindow = true
+        let asked = CACurrentMediaTime()
+        let image = try await SCScreenshotManager.captureImage(contentFilter: SCContentFilter(desktopIndependentWindow: window), configuration: settings)
+        let age = since(asked, ticker, clock.readCopy(image))
+        if !(age.map { $0 > -200 } ?? false) { check(false, "the clock \(clock.window.title) has stopped or cannot be read (\(text(age)))") }
+    }
+}
+
 func freeze() async throws {
     try await withClocks { ticker, left, right in
         /// How much later one picture was taken than another, in milliseconds.
@@ -177,10 +210,17 @@ func freeze() async throws {
             guard let late, let early, let a = ticker.time(of: late), let b = ticker.time(of: early) else { return nil }
             return Int(((a - b) * 1000).rounded())
         }
-        /// A window's own picture cannot be taken in the very instant of the still, so 250 ms are allowed.
-        func frozen(_ shown: Int?, _ still: Int?, _ what: String) {
+        /// For a covered window, which the still does not show.
+        func isClose(_ shown: Int?, _ still: Int?, _ limit: Int, _ what: String) {
             let late = gap(shown, still)
-            check(late.map { abs($0) <= 250 } ?? false, "\(what) (\(text(late)) from the still)")
+            check(late.map { abs($0) <= limit } ?? false, "\(what) (\(text(late)) from the still, \(limit) allowed)")
+        }
+        func isStill(_ shown: Int?, _ still: Int?, _ what: String) {
+            check(same(shown, still), "\(what) (\(text(gap(shown, still))) from the still)")
+        }
+        func isPrompt(_ still: Int?) {
+            let late = since(pressedAt, ticker, still)
+            check(late.map(prompt.contains) ?? false, "the still is from the key press (\(text(late)) after it)")
         }
 
         let menuBar = at(W / 2, 5)
@@ -191,49 +231,60 @@ func freeze() async throws {
         pump(3)
         let later = try await grab()
         spots += systemSpots()
-        check(left.read(first) != nil && left.read(first) == right.read(first), "with nothing highlighted, both windows show one moment")
+        isPrompt(left.read(first))
+        check(same(left.read(first), right.read(first)), "with nothing highlighted, both windows show one moment")
         let change = changed(first, later, except: spots)
         check(change == "nothing", "and after 3 s the screen has not changed (\(change), apart from macOS's own recording dot)")
         try key(kVK_Escape)
         closes("Escape cancels")
+        try await checkRunning(ticker, [left, right])
 
         try move(left.center.x, left.center.y)
         try open()
+        let early = try await grab(), still = right.read(early)
+        isPrompt(still)
+        isStill(left.read(early), still, "as soon as the overlay is up, the window under the pointer shows the still")
         pump(0.4)
-        let hover = try await grab(), still = right.read(hover)
-        frozen(left.read(hover), still, "the window under the pointer shows the still")
+        let hover = try await grab()
+        isStill(left.read(hover), still, "the window under the pointer shows the still")
         pump(3)
         let waited = try await grab()
-        check(left.read(waited) == left.read(hover) && right.read(waited) == still, "and does not change while the pointer rests")
+        check(same(left.read(waited), left.read(hover)) && same(right.read(waited), still), "and does not change while the pointer rests")
         try move(right.center.x, right.center.y)
         pump(0.4)
         let other = try await grab()
-        check(left.read(other) == still, "a window that is no longer highlighted shows the still again")
-        frozen(right.read(other), still, "a window hovered 3 s later shows the still")
+        check(same(left.read(other), still), "a window that is no longer highlighted shows the still again")
+        isStill(right.read(other), still, "a window hovered 3 s later shows the still")
         try await save("freeze-hover-later", clocksRegion)
         try move(left.center.x, left.center.y)
         pump(0.4)
-        frozen(left.read(try await grab()), still, "a window hovered for the second time shows the still")
+        let again = left.read(try await grab())
+        isStill(again, still, "a window hovered for the second time shows the still")
+        check(same(again, left.read(hover)), "and the very picture of the first time")
         try await save("freeze-hover-again", clocksRegion)
         pump(1)
         try click(left.center.x, left.center.y)
         pump(0.4)
-        frozen(left.read(try await grab()), still, "the editor shows the still")
+        let edited = left.read(try await grab())
+        isStill(edited, still, "the editor shows the still")
         try await save("freeze-editor", clocksRegion)
         let window = try copied { try key(kVK_Return) }
-        frozen(left.readCopy(window), still, "a copied window is the still")
+        isStill(left.readCopy(window), still, "a copied window is the still")
+        check(same(left.readCopy(window), again) && same(edited, again), "and the editor and the copy are what was highlighted")
         saveCopy("freeze-copied-window", window, of: left.window)
+        try await checkRunning(ticker, [left, right])
 
         let reference = try await grab()
         try move(left.center.x, left.center.y)
         try open()
         pump(2)
         let beforeArea = right.read(try await grab())
+        isPrompt(beforeArea)
         let part = left.place.insetBy(dx: 4, dy: 4)
         try drag(part)
         let area = try copied { try key(kVK_Return) }
         let inArea = area.flatMap { Ticker.read($0, face: CGPoint(x: -4, y: left.place.height - Ticker.size.height - 4), scale: S) }
-        frozen(inArea, beforeArea, "a copied area is the still")
+        isStill(inArea, beforeArea, "a copied area is the still")
         saveCopy("freeze-copied-area", area, of: part, reference: reference)
 
         // Shows the menu bar, so it is read in memory and never saved.
@@ -241,11 +292,70 @@ func freeze() async throws {
         try open()
         pump(2)
         let beforeDisplay = right.read(try await grab())
+        isPrompt(beforeDisplay)
         try key(kVK_Return, .maskShift)
         pump(0.2)
         let whole = try copied { try key(kVK_Return) }
-        frozen(whole.flatMap(left.read), beforeDisplay, "the left window in a copied display is the still")
-        frozen(whole.flatMap(right.read), beforeDisplay, "and so is the right one")
+        isStill(whole.flatMap(left.read), beforeDisplay, "the left window in a copied display is the still")
+        isStill(whole.flatMap(right.read), beforeDisplay, "and so is the right one")
+        try await checkRunning(ticker, [left, right])
+
+        // A full desktop. Each window costs macOS the same time, so the last one shows what many windows cost.
+        let deep = Clock("Deep", NSRect(x: 60, y: 80, width: 1000, height: 600), .systemGray, ticker)
+        let crowd = (1...16).map { testWindow("Crowd \($0)", NSRect(x: 100 + $0 * 12, y: 60, width: 1000, height: 640), .systemGreen) }
+        right.window.orderFrontRegardless()
+        left.window.orderFrontRegardless()
+        // Over the number of the left window, so the still cannot stand in for the window's own picture.
+        let front = Clock("Front", NSRect(x: 180, y: H - 540, width: 420, height: 268), .systemBrown, ticker)
+        defer { for window in crowd + [front.window, deep.window] { window.orderOut(nil) } }
+        pump(0.5)
+        let (leftLimit, deepLimit) = (newest(left), newest(deep))
+        try move(front.center.x, front.center.y)
+        try open()
+        try key(kVK_Escape)
+        closes("with 20 windows, Escape cancels at once")
+        try open()
+        let plain = try await grab(), among = right.read(plain)
+        isPrompt(among)
+        isStill(front.read(plain), among, "as soon as the overlay is up, the window under the pointer shows the still")
+        check(left.read(plain) == nil && deep.read(plain) == nil, "the still cannot show the numbers of the covered windows")
+        pump(3)
+        isStill(front.read(try await grab()), among, "and 3 s later too")
+        try key(kVK_Tab)
+        pump(0.4)
+        let covered = left.read(try await grab())
+        isClose(covered, among, leftLimit, "a covered window is from the moment of the still")
+        try await save("freeze-covered-later", clocksRegion)
+        try key(kVK_Return)
+        pump(0.4)
+        check(same(left.read(try await grab()), covered), "the editor shows the picture that was highlighted")
+
+        // A drag from outside the picture that ends where it began goes back to choosing a window.
+        try drag(right.center, at(right.center.x + 20, right.center.y), release: false)
+        try mouse(.leftMouseDragged, right.center)
+        try mouse(.leftMouseUp, right.center)
+        pump(0.4)
+        isStill(right.read(try await grab()), among, "back from the editor, a hovered window shows the still")
+        try key(kVK_Tab, .maskShift)
+        pump(0.4)
+        check(same(left.read(try await grab()), covered), "and the covered window the same picture as before")
+        try key(kVK_Return)
+        pump(0.4)
+        let copy = try copied { try key(kVK_Return) }
+        check(same(left.readCopy(copy), covered), "which is also what is copied")
+        saveCopy("freeze-copied-covered", copy, of: left.window)
+
+        // Only the left edge of the window at the very back shows, without its number.
+        try open()
+        pump(2)
+        let amongAgain = right.read(try await grab())
+        isPrompt(amongAgain)
+        try move(deep.place.minX + 15, deep.center.y)
+        pump(0.4)
+        isClose(deep.read(try await grab()), amongAgain, deepLimit, "the last of 20 windows is from soon after the still")
+        try key(kVK_Escape)
+        closes("closed")
+        try await checkRunning(ticker, [left, right, front, deep])
     }
 }
 
@@ -360,7 +470,11 @@ func freezeLayers() async throws {
             let a = try await grab()
             pump(0.5)
             let b = try await grab()
-            note("a window at level \(level) is \(left.read(a) == left.read(b) ? "frozen" : "LIVE"), the one beside it \(right.read(a) == right.read(b) ? "frozen" : "LIVE")")
+            if [left.read(a), left.read(b), right.read(a), right.read(b)].contains(nil) {
+                check(false, "a number cannot be read with a window at level \(level)")
+            } else {
+                note("a window at level \(level) is \(left.read(a) == left.read(b) ? "frozen" : "LIVE"), the one beside it \(right.read(a) == right.read(b) ? "frozen" : "LIVE")")
+            }
             if level == 0 {
                 let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
                 let above = list.prefix { $0[kCGWindowOwnerPID as String] as? pid_t != app?.processIdentifier }
@@ -370,6 +484,7 @@ func freezeLayers() async throws {
             }
             try key(kVK_Escape)
             closes("closed")
+            try await checkRunning(ticker, [left, right])
             pump(0.2)
         }
         left.window.level = .normal

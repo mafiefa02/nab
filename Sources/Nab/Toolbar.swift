@@ -26,11 +26,17 @@ nonisolated enum ToolbarPlacement {
 final class Toolbar: NSView {
     private var tools: [Tool: ToolbarButton] = [:]
     private let colourButton: ToolbarButton
+    private let outlineButton: ToolbarButton
     // AppKit shows no tooltips for an app that is not active.
     private let hint: Label
 
-    init(scale: CGFloat, onTool: @escaping (Tool) -> Void, onColour: @escaping () -> Void, onCopy: @escaping () -> Void) {
+    init(
+        scale: CGFloat, onTool: @escaping (Tool) -> Void, onColour: @escaping () -> Void,
+        onOutline: @escaping () -> Void, onCopy: @escaping () -> Void
+    ) {
         colourButton = ToolbarButton(label: "Colour", key: "C", action: onColour)
+        outlineButton = ToolbarButton(label: "Outline", key: "O", action: onOutline)
+        outlineButton.image = NSImage(systemSymbolName: "pencil.and.outline", accessibilityDescription: "Outline")
         hint = Label(scale: scale)
         let copy = ToolbarButton(label: "Copy", key: "↩", action: onCopy)
         copy.setTitle("Copy", symbol: "return")
@@ -69,6 +75,7 @@ final class Toolbar: NSView {
         }
         addSeparator()
         add(colourButton, width: 34)
+        add(outlineButton, width: 34)
         addSeparator()
         add(copy, width: ceil(copy.attributedTitle.size().width) + 20)
         hint.layer.isHidden = true
@@ -87,18 +94,20 @@ final class Toolbar: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func show(_ tool: Tool, _ colour: Colour) {
+    func show(_ tool: Tool, _ style: MarkStyle) {
         for (key, button) in tools { button.isChosen = key == tool }
         colourButton.image = NSImage(size: CGSize(width: 16, height: 16), flipped: false) { bounds in
             let dot = NSBezierPath(ovalIn: bounds.insetBy(dx: 1.5, dy: 1.5))
-            NSColor(cgColor: colour.cgColor)?.setFill()
+            NSColor(cgColor: style.colour.cgColor)?.setFill()
             dot.fill()
             NSColor.white.withAlphaComponent(0.55).setStroke()
             dot.lineWidth = 1.5
             dot.stroke()
             return true
         }
-        colourButton.setAccessibilityValue(colour.rawValue)
+        colourButton.setAccessibilityValue(style.colour.rawValue)
+        outlineButton.isChosen = style.outlined
+        outlineButton.setAccessibilityValue(style.outlined ? "on" : "off")
     }
 
     private func showHint(_ button: ToolbarButton?) {

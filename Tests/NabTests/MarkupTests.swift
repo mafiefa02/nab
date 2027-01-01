@@ -31,13 +31,13 @@ import Testing
         return (0..<image.width).map { bytes[(y * image.width + $0) * 4] }
     }
 
-    @Test(arguments: [1, 2] as [CGFloat])
-    func exportKeepsEveryPixelOutsideTheMarks(scale: CGFloat) throws {
+    @Test(arguments: [1, 2] as [CGFloat], [false, true])
+    func exportKeepsEveryPixelOutsideTheMarks(scale: CGFloat, outlined: Bool) throws {
         let picture = try picture(scale: scale)
         let marks: [Mark] = [
-            .text("Hi", topLeft: CGPoint(x: 10, y: 95), .red),
-            .arrow(from: CGPoint(x: 20, y: 50), to: CGPoint(x: 90, y: 60), .white),
-            .box(CGRect(x: 100, y: 40, width: 60, height: 40), .black),
+            .text("Hi", topLeft: CGPoint(x: 10, y: 95), MarkStyle(colour: .red, outlined: outlined)),
+            .arrow(from: CGPoint(x: 20, y: 50), to: CGPoint(x: 90, y: 60), MarkStyle(colour: .white, outlined: outlined)),
+            .box(CGRect(x: 100, y: 40, width: 60, height: 40), MarkStyle(colour: .black, outlined: outlined)),
             .blur(CGRect(x: 100, y: 40, width: 60, height: 40)),
         ]
         let image = try #require(Markup.render(picture, marks: marks))
@@ -67,6 +67,49 @@ import Testing
         context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
         let data = try #require(context.data)
         return Array(UnsafeRawBufferPointer(start: data, count: image.width * image.height * 4))
+    }
+
+    /// Red, green and blue of every pixel in `area`, which counts points from the bottom left.
+    private func colours(in area: CGRect, of image: CGImage, scale: CGFloat) throws -> [[Int]] {
+        let part = try #require(image.cropping(to: CGRect(
+            x: area.minX * scale, y: CGFloat(image.height) - area.maxY * scale, width: area.width * scale, height: area.height * scale
+        )))
+        let all = try bytes(part)
+        return stride(from: 0, to: all.count, by: 4).map { start in (0..<3).map { Int(all[start + $0]) } }
+    }
+
+    @Test(arguments: [1, 2] as [CGFloat], [Tool.text, .arrow, .box])
+    func marksHaveAnOutlineOnlyWhenAsked(scale: CGFloat, tool: Tool) throws {
+        // The grey under the marks is 153 in every channel, and the red of a mark is 255, 69, 59.
+        let grey = try picture(hiding: .zero, scale: scale, secret: { _ in })
+        for outlined in [false, true] {
+            let style = MarkStyle(colour: .red, outlined: outlined), mark: Mark, area: CGRect
+            switch tool {
+            case .text: (mark, area) = (.text("Hill", topLeft: CGPoint(x: 40, y: 60), style), CGRect(x: 40, y: 36, width: 60, height: 24))
+            case .arrow: (mark, area) = (.arrow(from: CGPoint(x: 40, y: 50), to: CGPoint(x: 120, y: 50), style), CGRect(x: 35, y: 35, width: 90, height: 30))
+            case .box, .blur: (mark, area) = (.box(CGRect(x: 40, y: 30, width: 70, height: 40), style), CGRect(x: 35, y: 25, width: 80, height: 50))
+            }
+            let pixels = try colours(in: area, of: #require(Markup.render(grey, marks: [mark])), scale: scale)
+            let red = pixels.count { zip($0, [255, 69, 59]).allSatisfy { abs($0 - $1) <= 3 } }
+            let greenest = try #require(pixels.map { $0[1] }.max())
+            #expect(red > 20, "it is drawn in its own colour")
+            #expect(outlined ? greenest > 200 : greenest <= 155, "outlined: \(outlined), greenest: \(greenest)")
+        }
+    }
+
+    @Test func outlinedAndPlainMarksShareAPicture() throws {
+        let grey = try picture(hiding: .zero, scale: 2, secret: { _ in })
+        let left = CGRect(x: 0, y: 0, width: 100, height: 100), right = CGRect(x: 100, y: 0, width: 100, height: 100)
+        let outlined = Mark.box(CGRect(x: 20, y: 20, width: 60, height: 60), MarkStyle(colour: .red, outlined: true))
+        let plain = Mark.box(CGRect(x: 120, y: 20, width: 60, height: 60), MarkStyle(colour: .red))
+        func half(_ area: CGRect, _ marks: [Mark]) throws -> [[Int]] {
+            try colours(in: area, of: #require(Markup.render(grey, marks: marks)), scale: 2)
+        }
+        for both in [[outlined, plain], [plain, outlined]] {
+            #expect(try half(left, both) == half(left, [outlined]))
+            #expect(try half(right, both) == half(right, [plain]))
+        }
+        #expect(try half(left, [outlined]) != half(right, [plain]))
     }
 
     /// Dark, light and see-through content that must all look the same once blurred.
@@ -114,7 +157,7 @@ import Testing
         let clear = CGRect(x: 0, y: 0, width: 200, height: 100)
         let picture = try picture(hiding: clear, scale: 2, secret: { $0.clear(CGRect(x: 0, y: 0, width: 400, height: 200)) })
         let area = CGRect(x: 20, y: 20, width: 120, height: 60)
-        let blur = Mark.blur(area), text = Mark.text("Secret", topLeft: CGPoint(x: 40, y: 60), .red)
+        let blur = Mark.blur(area), text = Mark.text("Secret", topLeft: CGPoint(x: 40, y: 60), MarkStyle(colour: .red))
         let with = try bytes(#require(Markup.render(picture, marks: [text, blur])))
         #expect(try with == bytes(#require(Markup.render(picture, marks: [blur]))))
     }
@@ -146,7 +189,7 @@ import Testing
 
     @Test func undoAndRedo() {
         let first = Mark.blur(CGRect(x: 0, y: 0, width: 10, height: 10))
-        let second = Mark.box(CGRect(x: 0, y: 0, width: 10, height: 10), .red)
+        let second = Mark.box(CGRect(x: 0, y: 0, width: 10, height: 10), MarkStyle(colour: .red))
         var history = History()
         history.commit([first])
         history.commit([first, second])
@@ -161,6 +204,17 @@ import Testing
         history.commit([second])
         history.redo()
         #expect(history.marks == [second])
+    }
+}
+
+@MainActor struct ToolbarTests {
+    @Test func theOutlineButtonSaysWhetherItIsOn() throws {
+        let toolbar = Toolbar(scale: 2, onTool: { _ in }, onColour: {}, onOutline: {}, onCopy: {})
+        let button = try #require(toolbar.subviews.first { $0.accessibilityLabel() == "Outline" })
+        for outlined in [true, false] {
+            toolbar.show(.box, MarkStyle(colour: .red, outlined: outlined))
+            #expect(button.accessibilityValue() as? String == (outlined ? "on" : "off"))
+        }
     }
 }
 

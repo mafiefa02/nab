@@ -2,10 +2,15 @@ import CoreGraphics
 
 /// Something added to the picture. Positions are points from the picture's bottom-left corner.
 nonisolated enum Mark: Equatable {
-    case text(String, topLeft: CGPoint, Colour)
-    case arrow(from: CGPoint, to: CGPoint, Colour)
-    case box(CGRect, Colour)
+    case text(String, topLeft: CGPoint, MarkStyle)
+    case arrow(from: CGPoint, to: CGPoint, MarkStyle)
+    case box(CGRect, MarkStyle)
     case blur(CGRect)
+}
+
+nonisolated struct MarkStyle: Equatable {
+    var colour: Colour
+    var outlined = false
 }
 
 nonisolated enum Tool: String, CaseIterable {
@@ -29,7 +34,7 @@ nonisolated enum Colour: String, CaseIterable {
         }
     }
 
-    /// A thin edge in the opposite tone, so a mark reads on any picture.
+    /// A thin edge in the opposite tone, drawn when the outline is on.
     var edge: CGColor {
         switch self {
         case .red, .black: CGColor(srgbRed: 1, green: 1, blue: 1, alpha: 0.9)

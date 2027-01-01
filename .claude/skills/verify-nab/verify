@@ -73,7 +73,10 @@ run() {
   while kill -0 $child 2> /dev/null; do wait $child; code=$?; done
   trap '' INT TERM HUP
   # Reached with a backup only when the harness itself crashed or was killed.
-  if [ -e "$backup" ]; then "$harness" restore "$backup" && echo "clipboard restored after a crash"; fi
+  if [ -e "$backup" ]; then
+    "$harness" restore "$backup" && echo "clipboard restored after a crash"
+    [ $code -ne 0 ] || code=1
+  fi
   stop_leftover_app
   defaults delete com.mafiefa.nab.verify > /dev/null 2>&1
   rm -rf "$history"

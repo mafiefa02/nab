@@ -142,7 +142,7 @@ func run(_ names: [String]) async {
 }
 
 let arguments = Array(CommandLine.arguments.dropFirst())
-do {
+func start() async throws {
     switch arguments.first {
     case "doctor": exit(doctor() ? 0 : 2)
     case "run": await run(Array(arguments.dropFirst()))
@@ -165,7 +165,16 @@ do {
         kill(pid, SIGCONT)
     default: exit(64)
     }
-} catch {
-    print("FAILED:", error)
-    exit(1)
 }
+
+Task {
+    do {
+        try await start()
+        exit(0)
+    } catch {
+        print("FAILED:", error)
+        exit(1)
+    }
+}
+// AppKit can stop the run loop. With `await` up here, Swift would then end the run without a word, as if all had passed.
+while true { RunLoop.main.run() }

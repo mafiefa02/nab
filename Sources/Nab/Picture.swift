@@ -43,4 +43,28 @@ struct Picture {
         guard let image = display.image.cropping(to: selection.pixels) else { return nil }
         self.init(image: image, rect: selection.rect, display: display)
     }
+
+    /// The still's picture of a window that nothing covers, with the clear corners of the window's own picture.
+    /// Where the window is see-through its own pixels stay, because the still also shows what is behind it.
+    init?(cropping display: FrozenDisplay, to selection: Selection, shapedBy window: CGImage) {
+        let (width, height) = (window.width, window.height)
+        guard let still = display.image.cropping(to: selection.pixels), still.width == width, still.height == height
+        else { return nil }
+        func pixels(of image: CGImage) -> (CGContext, UnsafeMutablePointer<UInt32>)? {
+            guard let context = CGContext(
+                data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                space: still.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
+                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+            ), let data = context.data else { return nil }
+            context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+            return (context, data.assumingMemoryBound(to: UInt32.self))
+        }
+        guard let (context, shaped) = pixels(of: window), let (stillContext, shown) = pixels(of: still) else { return nil }
+        withExtendedLifetime(stillContext) {
+            let solid = UInt32(bigEndian: 0xFF)
+            for index in 0..<width * height where shaped[index] & solid == solid { shaped[index] = shown[index] }
+        }
+        guard let image = context.makeImage() else { return nil }
+        self.init(image: image, rect: selection.rect, display: display)
+    }
 }

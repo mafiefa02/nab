@@ -522,7 +522,8 @@ func windows() async throws {
     try key(kVK_Return)
     pump(0.4)
     let gone = try copied { try key(kVK_Return) }
-    check(difference(gone, beforeClosing.cropping(to: pixels(d))) == 0, "a window that has closed is cut from the still")
+    let inside = CGRect(x: 20, y: 40, width: d.width - 40, height: d.height - 70)
+    check(difference(gone?.cropping(to: pixels(inside)), beforeClosing.cropping(to: pixels(inside.offsetBy(dx: d.minX, dy: d.minY)))) == 0, "a window that has closed is copied as it was")
 
     try move(f.midX, f.maxY - 20)
     try open()

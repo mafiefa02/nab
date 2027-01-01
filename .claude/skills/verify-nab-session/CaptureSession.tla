@@ -101,7 +101,8 @@ ResumeError(t) ==
   /\ tasks[t].kind \in {"access", "freeze"} /\ tasks[t].answer = "error" /\ ~Stale(t)
   /\ End(Drop(tasks, t)) /\ event' = "resume" /\ UNCHANGED <<writes, copies, saves, alert>>
 
-(* capture() finished. The task kept the stage it was started with. *)
+(* The picture of the window, which freeze() asked for, is there. Often it was before the pick. *)
+(* The task kept the stage it was started with.                                                 *)
 ResumeWindow(t) ==
   /\ tasks[t].kind = "window" /\ tasks[t].answer = "ok" /\ ~Stale(t)
   /\ session' = "editing" /\ current' = 0 /\ stage' = tasks[t].stage /\ marks' = 0

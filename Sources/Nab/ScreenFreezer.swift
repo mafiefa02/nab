@@ -14,7 +14,7 @@ struct FrozenDisplay {
 struct FrozenScreen {
     let displays: [FrozenDisplay]
     let stack: WindowStack
-    fileprivate let sources: [CGWindowID: SCWindow]
+    fileprivate let windows: WindowPictures
 
     func display(at point: CGPoint) -> FrozenDisplay {
         let frame = displays.map(\.frame).display(at: point)
@@ -28,6 +28,36 @@ struct FrozenScreen {
         let isFullScreen = window.frame.contains(display.frame)
         return isFullScreen || display.visibleFrame.holds(point) ? window : nil
     }
+
+    /// The parts of a window on each display it touches, on their own and with clear corners.
+    /// A moment after the shortcut, some of them are still to come.
+    func pictures(of window: Window) -> [WindowPictures.Part] { windows.parts[window.id] ?? [] }
+}
+
+/// Every window's own picture, asked for with the still, so a covered window can be shown whole as it was then.
+final class WindowPictures {
+    typealias Part = Task<Picture?, Never>
+
+    /// More at once is not faster. What was asked for cannot be taken back, and would hold up the next still.
+    private static let atOnce = 2
+
+    fileprivate private(set) var parts: [CGWindowID: [Part]] = [:]
+    private var queue: [Part] = []
+
+    /// macOS takes one picture after the other, so the order of these calls decides how close to the still each one is.
+    fileprivate func add(_ window: Window, _ take: @escaping () async -> Picture?) {
+        let before = queue.dropLast(Self.atOnce - 1).last
+        let part = Part {
+            _ = await before?.value
+            return Task.isCancelled ? nil : await take()
+        }
+        queue.append(part)
+        parts[window.id, default: []].append(part)
+    }
+
+    isolated deinit {
+        for part in queue { part.cancel() }
+    }
 }
 
 enum ScreenFreezer {
@@ -36,8 +66,8 @@ enum ScreenFreezer {
     }
 
     static func freeze() async throws -> FrozenScreen {
-        let stack = WindowStack.onScreen(primaryHeight: NSScreen.screens.first?.frame.height ?? 0)
         let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
+        let stack = WindowStack.onScreen(primaryHeight: NSScreen.screens.first?.frame.height ?? 0)
 
         // Our own menu can still be fading out when Capture is chosen from it.
         let ownMenus = content.windows.filter {
@@ -45,49 +75,47 @@ enum ScreenFreezer {
                 && $0.windowLayer == Int(CGWindowLevelForKey(.popUpMenuWindow))
         }
 
-        let captures = NSScreen.screens.compactMap { screen -> Task<FrozenDisplay, any Error>? in
+        let stills = NSScreen.screens.compactMap { screen -> (frame: CGRect, scale: CGFloat, still: Task<FrozenDisplay, any Error>)? in
             guard let display = content.displays.first(where: { $0.displayID == screen.cgDirectDisplayID })
             else { return nil }
             let filter = SCContentFilter(display: display, excludingWindows: ownMenus)
             let (frame, visibleFrame) = (screen.frame, screen.visibleFrame)
-            return Task {
-                let scale = CGFloat(filter.pointPixelScale)
+            let scale = CGFloat(filter.pointPixelScale)
+            return (frame, scale, Task {
                 let image = try await capture(
                     filter, pixels: Selection.pixels(of: frame, on: frame, scale: scale).size
                 )
                 return FrozenDisplay(frame: frame, visibleFrame: visibleFrame, scale: scale, image: image)
+            })
+        }
+
+        let sources = Dictionary(content.windows.map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })
+        let windows = WindowPictures()
+        for window in stack.windows {
+            for (frame, scale, still) in stills {
+                guard let selection = Selection(window.frame, on: frame, scale: scale) else { continue }
+                let whole = Selection.pixels(of: window.frame, on: frame, scale: scale)
+                windows.add(window) {
+                    var image: CGImage?
+                    if let source = sources[window.id] {
+                        image = try? await capture(SCContentFilter(desktopIndependentWindow: source), pixels: whole.size)
+                    }
+                    guard let display = try? await still.value else { return nil }
+                    // A window that macOS could not capture is cut from the still.
+                    guard let visible = image?.cropping(to: selection.pixels.offsetBy(dx: -whole.minX, dy: -whole.minY))
+                    else { return Picture(cropping: display, to: selection) }
+                    let own = Picture(image: visible, rect: selection.rect, display: display)
+                    return window.isCovered ? own : Picture(cropping: display, to: selection, shapedBy: visible) ?? own
+                }
             }
         }
 
         var displays: [FrozenDisplay] = []
-        for capture in captures {
-            displays.append(try await capture.value)
+        for (_, _, still) in stills {
+            displays.append(try await still.value)
         }
         guard !displays.isEmpty else { throw NoDisplay() }
-        let sources = Dictionary(content.windows.map { ($0.windowID, $0) }, uniquingKeysWith: { first, _ in first })
-        return FrozenScreen(displays: displays, stack: stack, sources: sources)
-    }
-
-    /// The part of a window that is on `display`, on its own and with clear corners.
-    /// Falls back to the still when the window can no longer be captured.
-    static func picture(of window: Window, on display: FrozenDisplay, in screen: FrozenScreen) async -> Picture? {
-        guard let selection = Selection(window.frame, on: display.frame, scale: display.scale) else { return nil }
-        let still = Picture(cropping: display, to: selection)
-        let whole = Selection.pixels(of: window.frame, on: display.frame, scale: display.scale)
-        guard let source = screen.sources[window.id],
-              let image = try? await capture(SCContentFilter(desktopIndependentWindow: source), pixels: whole.size),
-              let visible = image.cropping(to: selection.pixels.offsetBy(dx: -whole.minX, dy: -whole.minY))
-        else { return still }
-        return Picture(image: visible, rect: selection.rect, display: display)
-    }
-
-    /// The window's part on each display it touches.
-    static func pictures(of window: Window, in screen: FrozenScreen) async -> [Picture] {
-        var pictures: [Picture] = []
-        for display in screen.displays where display.frame.intersects(window.frame) {
-            if let picture = await picture(of: window, on: display, in: screen) { pictures.append(picture) }
-        }
-        return pictures
+        return FrozenScreen(displays: displays, stack: stack, windows: windows)
     }
 
     private static func capture(_ filter: SCContentFilter, pixels: CGSize) async throws -> CGImage {

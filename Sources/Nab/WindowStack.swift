@@ -5,6 +5,8 @@ nonisolated struct Window: Equatable {
     let id: CGWindowID
     /// Global AppKit coordinates.
     let frame: CGRect
+    /// Whether anything is in front of a part of it, so the still cannot show it whole.
+    var isCovered = false
 }
 
 /// The normal windows on screen, front to back.
@@ -18,17 +20,28 @@ nonisolated struct WindowStack {
     /// Reads the live window list. `primaryHeight` is the height of the display with the menu bar.
     static func onScreen(primaryHeight: CGFloat) -> WindowStack {
         let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
-        let windows = (list as? [[CFString: Any]] ?? []).compactMap { info -> Window? in
-            guard info[kCGWindowLayer] as? Int == 0,
+        return WindowStack(list: list as? [[CFString: Any]] ?? [], primaryHeight: primaryHeight)
+    }
+
+    init(list: [[CFString: Any]], primaryHeight: CGFloat) {
+        var windows: [Window] = [], inFront: [CGRect] = []
+        for info in list {
+            // The pointer is a window too, but no picture has it.
+            guard let layer = info[kCGWindowLayer] as? Int, layer != Int(CGWindowLevelForKey(.cursorWindow)),
                   info[kCGWindowAlpha] as? Double ?? 1 > 0.01,
                   let id = info[kCGWindowNumber] as? CGWindowID,
                   let bounds = info[kCGWindowBounds] as? NSDictionary,
-                  let frame = CGRect(dictionaryRepresentation: bounds),
-                  min(frame.width, frame.height) >= smallestSide
-            else { return nil }
-            return Window(id: id, frame: appKitFrame(frame, primaryHeight: primaryHeight))
+                  let frame = CGRect(dictionaryRepresentation: bounds)
+            else { continue }
+            if layer == 0, min(frame.width, frame.height) >= Self.smallestSide {
+                windows.append(Window(
+                    id: id, frame: Self.appKitFrame(frame, primaryHeight: primaryHeight),
+                    isCovered: inFront.contains { $0.intersects(frame) }
+                ))
+            }
+            inFront.append(frame)
         }
-        return WindowStack(windows: windows)
+        self.init(windows: windows)
     }
 
     /// Window frames are measured down from the top of the primary display, AppKit measures up from its bottom.

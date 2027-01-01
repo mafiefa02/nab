@@ -2,6 +2,9 @@ import CoreGraphics
 
 /// The image being edited and where it sits on its display.
 struct Picture {
+    /// The side of the square in which a window's round corner fits, in pixels.
+    private static let cornerSide = 64
+
     let image: CGImage
     /// Points from the display's bottom-left corner.
     let rect: CGRect
@@ -17,7 +20,7 @@ struct Picture {
 
     /// How round the picture's clear corners are, in points. Zero when they are square.
     var cornerRadius: CGFloat {
-        let side = min(64, image.width, image.height)
+        let side = min(Self.cornerSide, image.width, image.height)
         let (right, bottom) = (image.width - side, image.height - side)
         let radii = [(0, 0), (right, 0), (0, bottom), (right, bottom)].map { x, y -> CGFloat in
             guard let corner = image.cropping(to: CGRect(x: x, y: y, width: side, height: side)),
@@ -44,27 +47,47 @@ struct Picture {
         self.init(image: image, rect: selection.rect, display: display)
     }
 
-    /// The still's picture of a window that nothing covers, with the clear corners of the window's own picture.
-    /// Where the window is see-through its own pixels stay, because the still also shows what is behind it.
-    init?(cropping display: FrozenDisplay, to selection: Selection, shapedBy window: CGImage) {
-        let (width, height) = (window.width, window.height)
+    /// A window as it is in the still, without what is behind its round corners. `own` is a later picture of the window
+    /// alone. Only its shape is used, never its colours, so that the result is one moment.
+    ///
+    /// Nil when that shape is not solid up to round corners. The still then also shows what is behind the window.
+    init?(cropping display: FrozenDisplay, to selection: Selection, shapedBy own: CGImage) {
+        let (width, height) = (own.width, own.height)
         guard let still = display.image.cropping(to: selection.pixels), still.width == width, still.height == height
         else { return nil }
-        func pixels(of image: CGImage) -> (CGContext, UnsafeMutablePointer<UInt32>)? {
+        func drawn(_ image: CGImage) -> (CGContext, UnsafeMutablePointer<UInt8>)? {
+            // Also for the shape. Core Graphics gets the last pixel of an alpha-only context wrong.
             guard let context = CGContext(
                 data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                space: still.colorSpace ?? CGColorSpaceCreateDeviceRGB(),
-                bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
+                space: still.colorSpace ?? CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
             ), let data = context.data else { return nil }
             context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-            return (context, data.assumingMemoryBound(to: UInt32.self))
+            return (context, data.assumingMemoryBound(to: UInt8.self))
         }
-        guard let (context, shaped) = pixels(of: window), let (stillContext, shown) = pixels(of: still) else { return nil }
-        withExtendedLifetime(stillContext) {
-            let solid = UInt32(bigEndian: 0xFF)
-            for index in 0..<width * height where shaped[index] & solid == solid { shaped[index] = shown[index] }
+        guard let (shape, shapePixels) = drawn(own), let (context, pixels) = drawn(still) else { return nil }
+        // A round corner never reaches past the straight line between its two ends.
+        let corner = min(Self.cornerSide, width / 2, height / 2)
+        let isCut = withExtendedLifetime(shape) {
+            (0..<height).allSatisfy { row in
+                let start = row * width * 4, pixels = pixels + start
+                func alpha(_ column: Int) -> UInt8 { shapePixels[start + column * 4 + 3] }
+                guard let first = (0..<width).first(where: { alpha($0) == 255 }),
+                      let last = (first..<width).last(where: { alpha($0) == 255 })
+                else { return false }
+                let widest = max(0, corner - min(row, height - 1 - row))
+                guard max(first, width - 1 - last) <= widest, (first...last).allSatisfy({ alpha($0) == 255 }) else { return false }
+                // The edge of a corner is half clear, and the still has the background in it. The pixel beside it has not.
+                for (edge, solid) in [(0..<first, first), (last + 1..<width, last)] {
+                    for column in edge {
+                        for channel in 0..<4 {
+                            pixels[column * 4 + channel] = UInt8((Int(pixels[solid * 4 + channel]) * Int(alpha(column)) + 127) / 255)
+                        }
+                    }
+                }
+                return true
+            }
         }
-        guard let image = context.makeImage() else { return nil }
+        guard isCut, let image = context.makeImage() else { return nil }
         self.init(image: image, rect: selection.rect, display: display)
     }
 }

@@ -114,6 +114,18 @@ final class Clock {
 
     /// The number this window shows in a picture of the screen.
     func read(_ screen: CGImage) -> Int? { Ticker.read(screen, face: CGPoint(x: place.minX, y: place.minY + title), scale: S) }
+    /// How many pixels of this window differ between two pictures of the screen, without its round corners.
+    /// The number alone is not enough: a picture can have its cells from one moment and the rest from another.
+    func unlike(_ a: CGImage?, _ b: CGImage?) -> Int { Self.unlike(a?.cropping(to: pixels(place)), b?.cropping(to: pixels(place))) }
+    /// The same for a copy of this window alone.
+    func unlikeCopy(_ copy: CGImage?, _ screen: CGImage?) -> Int { Self.unlike(copy, screen?.cropping(to: pixels(place))) }
+
+    private static func unlike(_ a: CGImage?, _ b: CGImage?) -> Int {
+        guard let a, let b else { return -1 }
+        let whole = CGRect(x: 0, y: 0, width: a.width, height: a.height), corner = 32 * S
+        let parts = [whole.insetBy(dx: 0, dy: corner), whole.insetBy(dx: corner, dy: 0)].map { difference(a.cropping(to: $0), b.cropping(to: $0)) }
+        return a.width == b.width && a.height == b.height && !parts.contains(-1) ? parts.reduce(0, +) : -1
+    }
     /// The number in a copy of this window alone.
     func readCopy(_ copy: CGImage?) -> Int? { copy.flatMap { Ticker.read($0, face: CGPoint(x: 0, y: title), scale: S) } }
 }
@@ -174,11 +186,23 @@ private func changed(_ a: CGImage, _ b: CGImage, except spots: [CGRect] = []) ->
 /// for each window right after the still, front to back, and gets one about every 36 ms. The rest is room for a step of the clock.
 private func newest(_ clock: Clock) -> Int {
     let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
-    let windows = list.filter { $0[kCGWindowLayer as String] as? Int == 0 }
+    // Only what WindowStack counts as a window. Nab captures nothing else.
+    let windows = list.filter { window in
+        guard window[kCGWindowLayer as String] as? Int == 0, window[kCGWindowAlpha as String] as? Double ?? 1 > 0.01,
+              let bounds = (window[kCGWindowBounds as String] as? NSDictionary).flatMap({ CGRect(dictionaryRepresentation: $0) })
+        else { return false }
+        return min(bounds.width, bounds.height) >= 40
+    }
     return 50 * ((windows.firstIndex { $0[kCGWindowNumber as String] as? Int == clock.window.windowNumber } ?? 0) + 2)
 }
 /// How long after the key press the still may be taken. A number can be a frame or two old when it reaches the screen.
 private let prompt = -50...200
+/// How long after the key press the overlay may appear. Nothing reacts until then.
+private let overlayLimit = 400
+/// How much older than the still a picture may look. Both were drawn by the same clock, which steps every 25 ms.
+private let older = -50
+/// How long after the overlay the window under the pointer may appear whole, whatever its place.
+private let pickLimit = 350
 
 /// Equal and readable. Two numbers that cannot be read say nothing.
 private func same(_ a: Int?, _ b: Int?) -> Bool { a != nil && a == b }
@@ -213,14 +237,18 @@ func freeze() async throws {
         /// For a covered window, which the still does not show.
         func isClose(_ shown: Int?, _ still: Int?, _ limit: Int, _ what: String) {
             let late = gap(shown, still)
-            check(late.map { abs($0) <= limit } ?? false, "\(what) (\(text(late)) from the still, \(limit) allowed)")
+            check(late.map { (older...limit).contains($0) } ?? false, "\(what) (\(text(late)) from the still, \(older) to +\(limit) allowed)")
         }
         func isStill(_ shown: Int?, _ still: Int?, _ what: String) {
             check(same(shown, still), "\(what) (\(text(gap(shown, still))) from the still)")
         }
+        /// The whole window, where the screen with nothing highlighted is the still.
+        func isWhole(_ unlike: Int, _ what: String) { check(unlike == 0, "\(what), every pixel of it (\(unlike) differ)") }
         func isPrompt(_ still: Int?) {
             let late = since(pressedAt, ticker, still)
             check(late.map(prompt.contains) ?? false, "the still is from the key press (\(text(late)) after it)")
+            let overlay = Int((overlayAt - pressedAt) * 1000)
+            check(overlay <= overlayLimit, "the overlay is up \(overlay) ms after the key press (\(overlayLimit) allowed)")
         }
 
         let menuBar = at(W / 2, 5)
@@ -228,13 +256,13 @@ func freeze() async throws {
         try open()
         let first = try await grab()
         var spots = systemSpots()
-        pump(3)
+        pump(2)
         let later = try await grab()
         spots += systemSpots()
         isPrompt(left.read(first))
         check(same(left.read(first), right.read(first)), "with nothing highlighted, both windows show one moment")
         let change = changed(first, later, except: spots)
-        check(change == "nothing", "and after 3 s the screen has not changed (\(change), apart from macOS's own recording dot)")
+        check(change == "nothing", "and after 2 s the screen has not changed (\(change), apart from macOS's own recording dot)")
         try key(kVK_Escape)
         closes("Escape cancels")
         try await checkRunning(ticker, [left, right])
@@ -262,7 +290,15 @@ func freeze() async throws {
         isStill(again, still, "a window hovered for the second time shows the still")
         check(same(again, left.read(hover)), "and the very picture of the first time")
         try await save("freeze-hover-again", clocksRegion)
-        pump(1)
+        try move(menuBar.x, menuBar.y)
+        pump(0.2)
+        let bare = try await grab()
+        isStill(right.read(bare), still, "with nothing highlighted, the screen is the still again")
+        isWhole(left.unlike(early, bare), "the window under the pointer was the still as soon as the overlay was up")
+        isWhole(left.unlike(hover, bare), "and once its own picture had come")
+        isWhole(right.unlike(other, bare), "and so was the window hovered 3 s later")
+        try move(left.center.x, left.center.y)
+        pump(0.5)
         try click(left.center.x, left.center.y)
         pump(0.4)
         let edited = left.read(try await grab())
@@ -270,6 +306,7 @@ func freeze() async throws {
         try await save("freeze-editor", clocksRegion)
         let window = try copied { try key(kVK_Return) }
         isStill(left.readCopy(window), still, "a copied window is the still")
+        isWhole(left.unlikeCopy(window, bare), "a copied window is the still")
         check(same(left.readCopy(window), again) && same(edited, again), "and the editor and the copy are what was highlighted")
         saveCopy("freeze-copied-window", window, of: left.window)
         try await checkRunning(ticker, [left, right])
@@ -345,7 +382,24 @@ func freeze() async throws {
         check(same(left.readCopy(copy), covered), "which is also what is copied")
         saveCopy("freeze-copied-covered", copy, of: left.window)
 
+        // Pointing at the left edge of the window at the very back, before the shortcut.
+        // Whoever waits for its picture should not wait for the 19 windows in front of it.
+        let take = try await quickGrab()
+        try move(deep.place.minX + 15, deep.center.y)
+        try open()
+        var soon: Int?
+        while soon == nil, CACurrentMediaTime() - overlayAt < 2 { soon = deep.read(try await take()) }
+        let waitedFor = Int((CACurrentMediaTime() - overlayAt) * 1000)
+        check(soon != nil && waitedFor <= pickLimit, "the last of 20 windows is shown whole \(waitedFor) ms after the overlay (\(pickLimit) allowed)")
+        try key(kVK_Escape)
+        closes("closed")
+        try open()
+        try key(kVK_Return)
+        try key(kVK_Escape)
+        closes("Escape cancels right after a pick")
+
         // Only the left edge of the window at the very back shows, without its number.
+        try move(menuBar.x, menuBar.y)
         try open()
         pump(2)
         let amongAgain = right.read(try await grab())
@@ -356,7 +410,60 @@ func freeze() async throws {
         try key(kVK_Escape)
         closes("closed")
         try await checkRunning(ticker, [left, right, front, deep])
+        for window in crowd + [front.window, deep.window] { window.orderOut(nil) }
+        try await seeThrough(ticker)
+        try await touching()
     }
+}
+
+/// A window that is half clear at the bottom. The still shows the desktop through it, so it must come whole from its own picture.
+private func seeThrough(_ ticker: Ticker) async throws {
+    let size = Ticker.size
+    let glass = Clock("Glass", NSRect(x: 560, y: 60, width: size.width, height: size.height * 2), .systemPurple, ticker)
+    defer { glass.window.orderOut(nil) }
+    glass.window.isOpaque = false
+    glass.window.backgroundColor = .clear
+    let root = glass.window.contentView!.layer!, lower = CALayer()
+    root.backgroundColor = nil
+    lower.frame = CGRect(origin: .zero, size: size)
+    lower.opacity = 0.6
+    root.addSublayer(lower)
+    ticker.add(lower, NSColor.systemPurple.cgColor)
+    pump(0.4)
+    let top = frame(glass.window).height - size.height * 2
+    for round in 1...3 {
+        try move(glass.center.x, glass.center.y)
+        try open()
+        pump(0.5)
+        try key(kVK_Return)
+        pump(0.3)
+        let copy = try copied { try key(kVK_Return) }
+        let solid = glass.readCopy(copy), clear = copy.flatMap { Ticker.read($0, face: CGPoint(x: 0, y: top + size.height), scale: S) }
+        check(same(solid, clear), "a half clear window is one moment, copy \(round) (solid part \(text(since(pressedAt, ticker, solid))), clear part \(text(since(pressedAt, ticker, clear))) after the key press)")
+        check(copy.map { alpha($0, Int(size.width * S) / 2, Int((top + size.height + 20) * S)) } == 153, "and nothing behind it was copied with it")
+    }
+}
+
+/// Two light windows side by side. The copy of the one behind must not have the shadow of the other.
+private func touching() async throws {
+    let back = testWindow("Back", NSRect(x: 160, y: 200, width: 360, height: 260), .white)
+    defer { back.orderOut(nil) }
+    func copyBack() throws -> CGImage? {
+        let place = frame(back)
+        try move(place.midX, place.midY)
+        try open()
+        pump(0.4)
+        try key(kVK_Return)
+        pump(0.3)
+        return try copied { try key(kVK_Return) }
+    }
+    pump(0.3)
+    let alone = try copyBack()
+    let front = testWindow("Front", NSRect(x: 520, y: 200, width: 360, height: 260), .white)
+    defer { front.orderOut(nil) }
+    pump(0.3)
+    let beside = try copyBack()
+    check(difference(alone, beside) == 0, "a window that another one touches is copied without its shadow (\(difference(alone, beside)) pixels differ)")
 }
 
 /// All times count from the key press. A number drawn at +20 ms can reach the screen a frame or two later,

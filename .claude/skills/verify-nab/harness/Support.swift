@@ -444,7 +444,7 @@ enum Start {
     case again
 }
 
-func launchApp(_ start: Start = .known) throws {
+func launchApp(_ start: Start = .known, settle: Double = 1.2) throws {
     if start != .again { forgetEverything() }
     if start == .known {
         CFPreferencesSetAppValue("onboarding" as CFString, "done" as CFString, testCopy as CFString)
@@ -455,7 +455,7 @@ func launchApp(_ start: Start = .known) throws {
     try process.run()
     app = process
     try "\(process.processIdentifier)".write(to: state.appendingPathComponent("app.pid"), atomically: true, encoding: .utf8)
-    pump(1.2) // its first capture warms up
+    pump(settle) // its first capture warms up
 }
 
 func stopApp() {
@@ -468,12 +468,17 @@ func stopApp() {
     try? FileManager.default.removeItem(at: state.appendingPathComponent("app.pid"))
 }
 
+/// When `open` last pressed the shortcut, and when it first saw the overlay.
+var pressedAt = 0.0, overlayAt = 0.0
+
 /// Presses ⇧⌘X and waits for the overlay. Returns the milliseconds it took.
 @discardableResult
 func open() throws -> Int {
     strangersInStill = try strangers()
+    pressedAt = CACurrentMediaTime()
     try key(kVK_ANSI_X, shortcut)
     guard let time = waitUntil(2, { overlays() > 0 }) else { throw Abort("⇧⌘X did not open the overlay") }
+    overlayAt = CACurrentMediaTime()
     strangersInStill += try strangers()
     pump(0.05)
     return Int(time)

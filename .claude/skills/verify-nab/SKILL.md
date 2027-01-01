@@ -8,7 +8,7 @@ description: Drives the real Nab app (macOS menu bar screenshot tool) with real 
 One command builds the app, drives it and cleans up. Paths are relative to the repo root.
 
 ```
-.claude/skills/verify-nab/verify run                  # all eight scenarios, about two minutes
+.claude/skills/verify-nab/verify run                  # all nine scenarios, about two and a half minutes
 .claude/skills/verify-nab/verify run editor keyboard  # some of them
 .claude/skills/verify-nab/verify --out DIR run        # screenshots go to DIR
 ```

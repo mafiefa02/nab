@@ -8,7 +8,7 @@ struct Scenario {
     let body: () async throws -> Void
 }
 
-let publicScenarios = ["area", "editor", "windows", "keyboard", "menu", "history", "settings", "onboarding"]
+let publicScenarios = ["area", "editor", "windows", "keyboard", "menu", "history", "settings", "onboarding", "freeze"]
 let scenarios: [String: Scenario] = [
     "area": Scenario(body: area),
     "editor": Scenario(body: editor),
@@ -18,6 +18,13 @@ let scenarios: [String: Scenario] = [
     "history": Scenario(covered: false, body: history),
     "settings": Scenario(covered: false, body: settings),
     "onboarding": Scenario(covered: false, launches: false, body: onboarding),
+    "freeze": Scenario(covered: false, body: freeze),
+    // Measurements behind `freeze`. See features/freeze.md.
+    "_freeze-times": Scenario(covered: false, body: freezeTimes),
+    "_freeze-still": Scenario(covered: false, body: freezeStill),
+    "_freeze-cold": Scenario(covered: false, body: freezeCold),
+    "_freeze-idle": Scenario(covered: false, body: freezeAfterIdle),
+    "_freeze-layers": Scenario(covered: false, body: freezeLayers),
     // For prove-restore only.
     "_copy": Scenario(body: overwriteClipboard),
     "_broken": Scenario { try await overwriteClipboard(); throw Abort("broken on purpose") },

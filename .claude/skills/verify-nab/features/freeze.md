@@ -38,4 +38,5 @@ These only measure and print. They are not part of a plain `verify run`.
 - A covered one may be 50 ms newer for each window down to it, and 50 ms more. It may be 50 ms older, two steps of the clock, and no more.
 - The still may be taken up to 200 ms after the key press, and the overlay may take 400 ms.
 - Never press ⇧Tab from nothing in this scenario. The last window of all can be one of the operator's, below our backdrop.
+- While macOS shows a notification, its clear window is as large as the display and every window counts as covered. Each is then its own picture, a little later than the still, and the check fails. Run it again when the notification is gone.
 - A clock that stops or cannot be read fails the run, because then every picture of it would agree.

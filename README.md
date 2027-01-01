@@ -1,65 +1,97 @@
+<div align="center">
+
+<img src="docs/media/icon.png" width="112" alt="">
+
 # Nab
 
-A small Mac app for screenshots. Press **⇧⌘X**, pick a window, an area or the whole screen, mark it up, and press **Return** to copy it. It lives in the menu bar, unless you turn that off, and keeps what you copied, so you can copy it again.
+**Take a piece of your screen. Mark it up. Paste it.**
 
-## Use
+A small Mac app for screenshots. Press one shortcut, and the screenshot is on your clipboard.<br>
+No files pile up on your desktop.
 
-The screen freezes when you press ⇧⌘X, so open menus and tooltips stay in the picture.
+[**Download for Mac**](https://github.com/mafiefa02/nab/releases/latest) · macOS 26 or later
 
-**Pick**
+<img src="docs/media/hero.gif" width="100%" alt="Nab freezes the screen. A window is picked, then an arrow, a text and a blur are added. Return copies the screenshot, and it is pasted into a note.">
 
-| | Mouse | Keyboard |
-| --- | --- | --- |
-| Window | Click it | Tab or ⇧Tab to step through windows, then Return |
-| Area | Drag | Arrows to move, Space to start, arrows to size, Space or Return to finish |
-| Whole display | | ⇧Return |
-| Cancel | Right click | Escape |
+<sub>A real recording of Nab. Only the keys at the bottom are added, to show what is pressed.</sub>
 
-A window is captured whole, with clear corners, even when another window covers part of it. A window that lies across two displays is cut to the one that shows most of it.
+</div>
 
-**Mark up**
+## How it works
 
-| Key | |
+1. Press **⇧⌘X**. The screen freezes.
+2. Click a window, or drag an area.
+3. Add a text, an arrow, a box or a blur, if you want one.
+4. Press **Return**. The screenshot is on your clipboard.
+
+## The screen holds still while you pick
+
+Nab freezes the screen the moment you press ⇧⌘X. An open menu, a tooltip or a hover state stays as it was, so you can capture the things that close when you move the pointer.
+
+Click a window, and you get all of it, even when another window covers part of it. Or drag, and take only the area you need.
+
+<p>
+<img src="docs/media/pick-window.png" width="49%" alt="The frozen, dimmed screen. A light surrounds the window under the pointer, which another window partly covers.">
+<img src="docs/media/pick-area.png" width="49%" alt="The frozen, dimmed screen. A dragged area is lit, with its size next to the pointer.">
+</p>
+
+## Marks that say what you mean
+
+Text, Arrow, Box and Blur are on the keys **1** to **4**. Press **C** for the next colour. Press **O** for an outline that keeps a mark readable on any background.
+
+Blur paints solid blocks over the area. Nothing of what was there is left in the screenshot, so nobody can recover it.
+
+<img src="docs/media/markup.png" width="100%" alt="The editor with its toolbar. The screenshot has a box around a number, an arrow with the text Best day yet, and a blur over an access token.">
+
+Then press Return. This is what you paste, with clear corners:
+
+<div align="center">
+<img src="docs/media/copied.png" width="480" alt="The copied screenshot of the window, with its marks and transparent corners.">
+</div>
+
+## Hands on the keyboard
+
+You can do all of it without the mouse.
+
+<img src="docs/media/keyboard.gif" width="100%" alt="Tab steps through the windows, Return picks one, Return copies it, and it is pasted into a note.">
+
+| To | Press |
 | --- | --- |
-| 1, 2, 3, 4 | Text, Arrow, Box, Blur |
-| C | Next colour |
-| O | Outline on or off, for the next text, arrow or box |
-| Return or ⌘C | Copy and close |
-| Escape | Stop typing, or close without copying |
-| ⌘Z, ⇧⌘Z | Undo, redo |
-| ⇧Return | New line in a text |
+| Pick a window | Tab, then Return |
+| Pick an area | Arrows to move, Space to start, arrows to size, Space to finish |
+| Take the whole display | ⇧Return |
+| Choose a tool | 1 Text, 2 Arrow, 3 Box, 4 Blur |
+| Copy and close | Return |
 
-Click a text to edit it, or drag it to move it. To pick a new area, drag outside the picture before you add any marks.
+The [guide](docs/guide.md) lists every key.
 
-**Move the pointer by keyboard:** arrow keys move it, and it speeds up while held. ⇧ with an arrow jumps 50 points. Space is the mouse button: press once to hold, again to let go.
+## Copy it again next week
 
-Blur paints solid blocks over the area. Their colour comes from just outside it, so nothing of what was there is left in the copy.
+Nab keeps what you copied for a month. Choose **Screenshots…** in the menu of Nab's menu bar icon, select one or more, and press Return to copy them again.
 
-## Past screenshots
+Nab saves only the finished screenshot. It never saves what is under a blur, or a capture that you cancelled.
 
-Choose **Screenshots…** in the menu of Nab's menu bar icon, or open Nab again from Spotlight.
+<div align="center">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/media/screenshots-dark.png">
+<img src="docs/media/screenshots.png" width="760" alt="The Screenshots window, with past screenshots grouped by day.">
+</picture>
+</div>
 
-While a window of Nab is open, Nab also has a Dock icon and its own menus. Click the icon, or open Nab again, to bring back a window that is minimized, hidden or behind others.
+## Four settings
 
-| Key | |
-| --- | --- |
-| Arrows | Select. Add ⇧ for more, or ⌘A for all |
-| Return or ⌘C | Copy and close |
-| Space | Show large, and back |
-| ⌫ | Delete |
-| ⌘Z | Bring back what you deleted, until you close the window |
-| ⌘, | Settings |
-| Escape | Close |
+Change the shortcut. Keep screenshots for a day, a week or a month, or not at all. Hide the menu bar icon, and the shortcut still captures. Start Nab when you log in.
 
-Nab saves only the finished picture, exactly as it was copied. It never saves the picture under a blur, the marks on their own, or a capture that you cancelled.
+<div align="center">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/media/settings-dark.png">
+<img src="docs/media/settings.png" width="520" alt="The Settings window with its four settings.">
+</picture>
+</div>
 
-Pictures stay for a month and take up to 500 MB, and the oldest go first. In **Settings** you can choose a day, a week or not to keep them at all. When less than 1 GB is free on your disk, Nab still copies but saves nothing new.
+## Your screenshots stay on your Mac
 
-They are in `~/Library/Application Support/com.mafiefa.nab/Screenshots`, which only your user account can read and which Time Machine skips.
-
-## Without the menu bar icon
-
-Turn off **Show in menu bar** in **Settings** to hide the icon. The shortcut still captures. To get to Settings, open Nab again and press ⌘,.
+Nab has no account and no server. Screenshots are in a folder that only your user account can read. Nab uses the network for one thing, which is to look for a new version. For that it reads one file from GitHub. The request names the version you have, and nothing about you or your screenshots.
 
 ## Install
 
@@ -70,25 +102,26 @@ Nab needs macOS 26 or later.
 3. Open Nab. macOS says that it cannot check the app, because Nab has no Apple certificate.
 4. Open System Settings, go to **Privacy & Security**, and choose **Open Anyway**. You do this once.
 
-## Updates
+On first launch, a window leads you through the Screen Recording permission. It ends with a card to practise on, up to your first copied screenshot.
 
-Nab looks for a new version once a day and downloads it. It installs the update when you have been away from your Mac for five minutes and nothing of Nab is open, or when you quit Nab. To install it at once, choose **Restart to Update** in Nab's menu. Nab never restarts during a capture.
+<div align="center">
+<picture>
+<source media="(prefers-color-scheme: dark)" srcset="docs/media/onboarding-dark.png">
+<img src="docs/media/onboarding.png" width="420" alt="The practice card of the setup window. It says: Capture this card.">
+</picture>
+</div>
 
-In **Settings** you can choose what you get:
+After that, Nab updates itself while you are away from your Mac, and never during a capture.
 
-| Updates | |
-| --- | --- |
-| Stable | Versions that ran as a nightly first |
-| Nightly | The newest code, every night. It can have bugs. |
-| Off | Nothing, until you choose **Check for Updates…** in Nab's menu |
+## Learn more
 
-A version that Nab has already found is still installed after you change this.
-
-To look for a new version, Nab reads one file from GitHub. The request names the version you have, and nothing about you or your screenshots.
+- [Use Nab](docs/guide.md) has every key and setting, and says how updates and the permission work.
+- [Nab's brand](docs/brand.md) has the look and the tone of voice.
+- [Release Nab](docs/release.md) says how a release is made.
 
 ## Build it yourself
 
-You need Xcode 26 or later. The look and the tone of voice are in [docs/brand.md](docs/brand.md).
+You need Xcode 26 or later.
 
 ```
 make app      # builds build/Nab.app
@@ -96,14 +129,6 @@ make install  # builds, then copies it to /Applications
 make test
 ```
 
-A copy that you build yourself does not update itself. [docs/release.md](docs/release.md) says how a release is made.
+A copy that you build yourself does not update itself.
 
-## Other apps that use ⇧⌘X
-
-Only one app can use the shortcut well. If another one has it, turn it off there or choose different keys in **Settings**. The menu of Nab's menu bar icon shows a note when macOS reports the clash, but macOS does not always do so, and then both apps react. During onboarding, Nab names the other app when its window opens too.
-
-## Permission
-
-Nab needs **Screen Recording**. On first launch a window opens that leads you through it, up to your first copied picture. If macOS quits Nab, onboarding continues where it stopped. **Getting Started…** in the Nab menu opens the window again. The switch itself is in System Settings, under Privacy & Security > Screen & System Audio Recording.
-
-The app is signed without a certificate, under the fixed name `com.mafiefa.nab`, so macOS keeps the permission after a rebuild; the tradeoff is that another app on this Mac that claims the same name would match it too. To sign with a certificate instead, run `make app SIGN_ID="Your Identity"`.
+To make the screenshots and films on this page again, run `.claude/skills/verify-nab/verify showcase`. It needs `ffmpeg`, and it takes over the screen while it runs.

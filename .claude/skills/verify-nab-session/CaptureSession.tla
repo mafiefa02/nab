@@ -47,6 +47,7 @@ Init ==
 
 (* end(): cancel the task if there is one, close the stage with its queue, go idle. Whoever waits for *)
 (* a window gets nothing then. That is an Answer to a task that is already cancelled.                 *)
+(* WindowQueue.tla has what the queue does in between, and that every caller gets an answer.          *)
 End(t) ==
   /\ session' = "idle" /\ current' = 0 /\ stage' = 0 /\ marks' = 0
   /\ overlays' = overlays \ {stage}
@@ -73,10 +74,10 @@ Cancel ==
   /\ End(tasks) /\ event' = "cancel" /\ UNCHANGED <<writes, copies, saves, alert>>
 
 (* The permission check or ScreenCaptureKit answers. This happens off the main actor, at any time. *)
+(* For a window, an error is no picture: it is covered and macOS could not capture it.             *)
 Answer(t) ==
   /\ tasks[t].answer = "none"
-  /\ \E a \in (IF tasks[t].kind \in {"access", "freeze"} THEN {"ok", "error"} ELSE {"ok"}):
-       tasks' = [tasks EXCEPT ![t].answer = a]
+  /\ \E a \in {"ok", "error"}: tasks' = [tasks EXCEPT ![t].answer = a]
   /\ event' = "answer"
   /\ UNCHANGED <<session, current, overlays, stage, queues, marks, writes, copies, saves, alert>>
 
@@ -101,9 +102,9 @@ ResumeFreeze(t) ==
   /\ session' = "selecting" /\ current' = 0 /\ marks' = 0
   /\ tasks' = Drop(tasks, t) /\ event' = "resume" /\ UNCHANGED <<writes, copies, saves, alert>>
 
-(* No permission, or freeze() threw: end(), then the onboarding window or an alert. *)
+(* No permission, freeze() threw, or no picture of the window: end(), then the onboarding window or an alert. *)
 ResumeError(t) ==
-  /\ tasks[t].kind \in {"access", "freeze"} /\ tasks[t].answer = "error" /\ ~Stale(t)
+  /\ tasks[t].answer = "error" /\ ~Stale(t)
   /\ End(Drop(tasks, t)) /\ event' = "resume" /\ UNCHANGED <<writes, copies, saves, alert>>
 
 (* The picture of the window is there. Often the queue had taken it before the pick. *)

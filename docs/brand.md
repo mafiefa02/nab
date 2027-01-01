@@ -55,7 +55,7 @@ Nab uses the system font, SF Pro. Nothing ships inside the app.
 - **The editor, the size label and the toolbar.** They stay neutral grey, white and black. Colour next to a picture changes how the picture looks, so the light turns white as soon as the editor opens.
 - **The colours for marks.** Red, yellow, white and black are tools, not brand colours.
 - **The grid of past screenshots, and settings.** They use system colours. Selection, focus and switches follow the accent colour that you chose in macOS.
-- **Motion.** The toolbar and the menu bar icon change at once, and so does the light when the pointer moves. Only two things move. When a capture starts, the light closes in from the edge of the display in 280 ms, so that you notice it. When the editor opens, its colour fades in 160 ms. Neither makes you wait. With Reduce Motion, the light is in place from the start.
+- **Motion.** The toolbar and the menu bar icon change at once, and so does the light when the pointer moves. Only two things move. When a capture starts, the light closes in from the edge of the display in 280 ms, so that you notice it, and grows calmer on the way. When the editor opens, its colour fades in 160 ms. Neither makes you wait. With Reduce Motion, the light is in place from the start.
 
 ## Tone of voice
 

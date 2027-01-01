@@ -428,10 +428,10 @@ func windows() async throws {
         let was = colour(reference, corner.x, corner.y).reduce(0, +), now = colour(hovering, corner.x, corner.y).reduce(0, +)
         return Double(now) < Double(was) * 0.8
     }, "outside the round corners of the highlighted window, the screen is darker")
-    // Lime and mint both have much more green than one of the others.
+    // Lime and mint both have much more green than one of the others: about 50 here, and up to 15 without the light.
     check(onDesktop.allSatisfy { corner in
         let now = colour(hovering, corner.x, corner.y)
-        return now[1] - min(now[0], now[2]) > 50
+        return now[1] - min(now[0], now[2]) > 30
     }, "and the light follows the round corners")
     let count = pasteboard.changeCount
     try click(f.midX, f.midY)

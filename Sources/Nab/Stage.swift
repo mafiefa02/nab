@@ -239,7 +239,7 @@ final class OverlayView: NSView {
             for layer in [edge, outline, border, light, light.mask, keyline] { layer?.removeAllAnimations() }
             label.layer.isHidden = true
             let isEdgeLit = subject == .window && (target == nil || comfort.increasesContrast)
-            edge.opacity = isEdgeLit ? 1 : 0
+            edge.opacity = !isEdgeLit ? 0 : comfort.increasesContrast ? 1 : Self.edgeAtRest
             let part = target.map { $0.offsetBy(dx: -origin.x, dy: -origin.y).intersection(bounds) } ?? .null
             lit.isHidden = part.isEmpty || subject == .picture
             for layer in [outline, border, light, keyline] { layer.isHidden = part.isEmpty }
@@ -253,7 +253,7 @@ final class OverlayView: NSView {
                 lit.cornerRadius = cornerRadius
                 surround(target, as: subject, cornerRadius: cornerRadius)
             }
-            if !hasEntered, target != nil { enter() }
+            if !hasEntered { enter() }
             hasEntered = true
         }
     }
@@ -295,12 +295,16 @@ final class OverlayView: NSView {
             line.cornerRadius = radius == 0 ? 0 : radius + ring.hole.minX - line.frame.minX
         }
         guard !comfort.increasesContrast else { return }
-        // A small target has no room for a glow that goes inwards.
-        let hasRoom = min(ring.hole.width, ring.hole.height) > 2 * ring.light.spread
-        let mask = LightMask.mask(ring.light, radius: radius, inward: hasRoom ? ring.inward : [], scale: scale)
+        let mask = mask(ring.light, of: ring, radius: radius)
         light.frame = ring.hole.insetBy(dx: -(mask?.margin ?? 0), dy: -(mask?.margin ?? 0))
         light.mask?.frame = light.bounds
         show(mask, on: light)
+    }
+
+    private func mask(_ style: LightStyle, of ring: Ring, radius: CGFloat) -> LightMask? {
+        // A small target has no room for a glow that goes inwards.
+        let hasRoom = min(ring.hole.width, ring.hole.height) > 2 * style.spread
+        return LightMask.mask(style, radius: radius, inward: hasRoom ? ring.inward : [], scale: scale)
     }
 
     private func show(_ mask: LightMask?, on light: CALayer) {
@@ -313,13 +317,16 @@ final class OverlayView: NSView {
     private static let easeOut = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
     private static let easeInOut = CAMediaTimingFunction(controlPoints: 0.77, 0, 0.175, 1)
     private static let entrance = 0.28
+    /// The light on the edge of the display is strong when a capture starts, and calm when it stays.
+    private static let edgeAtRest: Float = 0.6
 
-    /// Once per capture, light closes in from the edge of the display onto the target, so that nobody misses that it began.
+    /// Once per capture, strong light closes in from the edge of the display onto the target and calms down there, so that
+    /// nobody misses that it began. Without a target it only calms down.
     private func enter() {
         if !comfort.increasesContrast {
             if comfort.reducesMotion {
                 let fade = CAKeyframeAnimation(keyPath: "opacity")
-                fade.values = [1, 1, 0]
+                fade.values = [1, 1, edge.opacity]
                 fade.keyTimes = [0, 0.5, 1]
                 fade.duration = 0.5
                 edge.add(fade, forKey: nil)
@@ -327,7 +334,8 @@ final class OverlayView: NSView {
                 edge.add(animation("opacity", from: 1, for: Self.entrance, Self.easeInOut), forKey: nil)
             }
         }
-        guard !comfort.reducesMotion, let hole = ring?.hole else { return }
+        guard !comfort.reducesMotion, let ring else { return }
+        let hole = ring.hole
         let start = bounds.insetBy(dx: 4, dy: 4)
         for layer in [outline, border, light, keyline] {
             let far = CGRect(
@@ -336,6 +344,9 @@ final class OverlayView: NSView {
             )
             travel(layer, from: far)
             if let mask = layer.mask { travel(mask, from: CGRect(origin: .zero, size: far.size)) }
+        }
+        if let strong = mask(.entering, of: ring, radius: max(0, keyline.cornerRadius - LightStyle.keyline)) {
+            light.mask?.add(animation("contents", from: strong.image, for: Self.entrance, Self.easeInOut), forKey: nil)
         }
     }
 

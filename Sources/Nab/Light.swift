@@ -16,6 +16,8 @@ nonisolated struct LightStyle: Hashable {
     static let keyline: CGFloat = 1
 
     var ring: CGFloat
+    /// How solid the coloured ring is.
+    var solidity: CGFloat = 1
     /// How far the glow goes before it starts to fade, how soft it is, and how strong.
     var band: CGFloat = 0
     var blur: CGFloat = 0
@@ -23,8 +25,10 @@ nonisolated struct LightStyle: Hashable {
     /// A second dark line, outside the ring.
     var outline: CGFloat = 0
 
-    static let window = LightStyle(ring: 3, band: 10, blur: 12, strength: 0.9)
-    static let area = LightStyle(ring: 2, band: 5, blur: 7, strength: 0.7)
+    static let window = LightStyle(ring: 2, solidity: 0.85, band: 8, blur: 8, strength: 0.55)
+    static let area = LightStyle(ring: 2, solidity: 0.85, band: 4, blur: 5, strength: 0.45)
+    /// While it closes in, the light around a window is stronger than where it comes to rest.
+    static let entering = LightStyle(ring: 3, band: 10, blur: 12, strength: 0.9)
     static let picture = LightStyle(ring: 2)
     static let contrast = LightStyle(ring: 4, outline: 1)
     /// On the edge of the display itself. Its glow goes inwards.
@@ -41,8 +45,8 @@ nonisolated struct LightStyle: Hashable {
 
     /// How far the lines go.
     var reach: CGFloat { Self.keyline + ring + outline }
-    /// How far the glow goes.
-    var spread: CGFloat { band + blur }
+    /// How far the glow goes. The same for both lights around a window, so that one can turn into the other.
+    var spread: CGFloat { self == .window ? Self.entering.spread : band + blur }
 }
 
 nonisolated struct Sides: OptionSet, Hashable {
@@ -118,7 +122,7 @@ struct LightMask {
             _ = mask(.display, scale: scale)
             _ = mask(.area, scale: scale)
             for inward in [[], Sides.all] { _ = mask(.window, inward: inward, scale: scale) }
-            _ = mask(.window, radius: Picker.usualRadius, scale: scale)
+            for style in [LightStyle.window, .entering] { _ = mask(style, radius: Picker.usualRadius, scale: scale) }
         }
     }
 
@@ -191,7 +195,8 @@ struct LightMask {
         let inner = isDisplay ? -style.ring : LightStyle.keyline
         context.addPath(shape(inner + style.ring))
         context.addPath(shape(inner))
-        context.setFillColor(.white)
+        context.setBlendMode(.copy)
+        context.setFillColor(CGColor(gray: 1, alpha: style.solidity))
         context.fillPath(using: .evenOdd)
 
         guard let image = context.makeImage() else { return nil }

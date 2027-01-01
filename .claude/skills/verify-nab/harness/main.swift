@@ -154,6 +154,7 @@ func start() async throws {
         for (index, item) in try Snapshot.current().items.enumerated() {
             print("  item \(index + 1):", item.map { "\($0.type) (\($0.data.count) bytes)" }.joined(separator: ", "))
         }
+    case "icon": try saveIcon(of: arguments[1], to: URL(fileURLWithPath: arguments[2]))
     case "hog": // See failedCopy. Pauses our Nab again and again and clears the clipboard in each pause.
         let pid = pid_t(arguments[1])!
         while getppid() != 1 {

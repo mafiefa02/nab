@@ -97,7 +97,7 @@ func recordEntrance() async throws {
             stopApp()
             try launchApp(arguments: arguments)
             try move(frame(window).midX, frame(window).midY)
-            try await film(name) {
+            try await film(name, of: display, guests: strangers) {
                 pump(0.4)
                 try open()
                 pump(1)
@@ -110,8 +110,8 @@ func recordEntrance() async throws {
     }
 }
 
-/// Keeps the film only if nothing but our own windows was in front of the cover, all the while.
-private func film(_ name: String, _ body: () throws -> Void) async throws {
+/// Keeps the film only if `guests`, which lists the windows that are not ours, found none in the region all the while.
+func film(_ name: String, of display: CGRect, guests list: @escaping () throws -> [Stranger], _ body: () throws -> Void) async throws {
     let file = output.appendingPathComponent(name + ".mov")
     try? FileManager.default.removeItem(at: file)
     let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: true)
@@ -130,7 +130,7 @@ private func film(_ name: String, _ body: () throws -> Void) async throws {
     try stream.addRecordingOutput(film)
     var guests: [Stranger] = []
     let watch = Timer(timeInterval: 0.02, repeats: true) { _ in
-        MainActor.assumeIsolated { guests += ((try? strangers()) ?? [Stranger(owner: "something in front of our cover", frame: display)]).filter { $0.frame.intersects(display) } }
+        MainActor.assumeIsolated { guests += ((try? list()) ?? [Stranger(owner: "something in front of our cover", frame: display)]).filter { $0.frame.intersects(display) } }
     }
     RunLoop.main.add(watch, forMode: .common)
     try await stream.startCapture()

@@ -10,6 +10,12 @@ struct FrozenDisplay {
     let image: CGImage
 }
 
+extension [FrozenDisplay] {
+    func showingMost(of window: CGRect) -> FrozenDisplay? {
+        self.max { $0.frame.intersection(window).area < $1.frame.intersection(window).area }
+    }
+}
+
 /// Everything known about the screen at the moment the shortcut was pressed.
 struct FrozenScreen {
     let displays: [FrozenDisplay]
@@ -43,10 +49,14 @@ final class WindowPictures {
 
     private var waiting: [(window: CGWindowID, take: () async -> [Picture])] = []
     private var taken: [CGWindowID: [Picture]] = [:]
+    /// Who waits for each window that is still to come.
     private var callers: [CGWindowID: [CheckedContinuation<[Picture], Never>]] = [:]
     private var isCancelled = false
 
-    func add(_ window: Window, _ take: @escaping () async -> [Picture]) { waiting.append((window.id, take)) }
+    func add(_ window: Window, _ take: @escaping () async -> [Picture]) {
+        waiting.append((window.id, take))
+        callers[window.id] = []
+    }
 
     func start() {
         for _ in 0..<Self.atOnce { takeNext() }
@@ -63,9 +73,9 @@ final class WindowPictures {
     /// Takes the window next if its turn has not come, because someone is looking at it.
     func pictures(of window: Window) async -> [Picture] {
         if let pictures = taken[window.id] { return pictures }
-        if isCancelled { return [] }
+        guard callers[window.id] != nil else { return [] }
         if let index = waiting.firstIndex(where: { $0.window == window.id }) { waiting.insert(waiting.remove(at: index), at: 0) }
-        return await withCheckedContinuation { callers[window.id, default: []].append($0) }
+        return await withCheckedContinuation { callers[window.id]?.append($0) }
     }
 
     private func takeNext() {
@@ -133,28 +143,32 @@ enum ScreenFreezer {
         return FrozenScreen(displays: displays, stack: stack, windows: windows)
     }
 
-    /// `capture` takes the window alone, in as many pixels as it is given.
+    /// A window's part on each display it touches: all from the still, or all from its own picture, so they are one moment.
+    /// `capture` takes the window alone, in as many pixels as it is given. It is asked only once.
     static func pictures(
         of window: Window, on displays: [FrozenDisplay], capture: (CGSize) async throws -> CGImage
     ) async -> [Picture] {
-        // One for all displays that are equally sharp, or the halves of a window would be two moments.
-        var images: [CGFloat: CGImage] = [:]
-        var pictures: [Picture] = []
-        for display in displays {
-            guard let selection = Selection(window.frame, on: display.frame, scale: display.scale) else { continue }
-            let whole = Selection.pixels(of: window.frame, on: display.frame, scale: display.scale)
-            if images[display.scale] == nil { images[display.scale] = try? await capture(whole.size) }
-            let own = images[display.scale]?.cropping(to: selection.pixels.offsetBy(dx: -whole.minX, dy: -whole.minY))
-            let picture = if let own {
-                (window.isCovered ? nil : Picture(cropping: display, to: selection, shapedBy: own))
-                    ?? Picture(image: own, rect: selection.rect, display: display)
-            } else {
-                // A window that macOS could not capture is cut from the still.
-                Picture(cropping: display, to: selection)
-            }
-            if let picture { pictures.append(picture) }
+        func whole(on display: FrozenDisplay) -> CGRect {
+            Selection.pixels(of: window.frame, on: display.frame, scale: display.scale)
         }
-        return pictures
+        let parts = displays.compactMap { display in
+            Selection(window.frame, on: display.frame, scale: display.scale).map { (display: display, selection: $0) }
+        }
+        // An app draws its window for the display that shows most of it. For the others, macOS scales that.
+        guard let main = parts.map(\.display).showingMost(of: window.frame) else { return [] }
+        guard let own = try? await capture(whole(on: main).size) else {
+            // For a covered window, the still has the one in front of it.
+            return window.isCovered ? [] : parts.compactMap { Picture(cropping: $0.display, to: $0.selection) }
+        }
+        if !window.isCovered, WindowShape(own)?.isSolidUpToRoundCorners == true {
+            let cuts = parts.compactMap { Picture(cropping: $0.display, to: $0.selection, shapedBy: own, whole: whole(on: $0.display)) }
+            if cuts.count == parts.count { return cuts }
+        }
+        return parts.compactMap { display, selection in
+            let whole = whole(on: display)
+            return own.scaled(to: whole.size)?.cropping(to: selection.pixels.offsetBy(dx: -whole.minX, dy: -whole.minY))
+                .map { Picture(image: $0, rect: selection.rect, display: display) }
+        }
     }
 
     private static func capture(_ filter: SCContentFilter, pixels: CGSize) async throws -> CGImage {

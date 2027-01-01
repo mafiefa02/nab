@@ -135,10 +135,7 @@ final class Picker: StageInput {
     private func pickHighlighted() {
         guard let highlighted else { return }
         // A window across two displays is edited on the one that shows most of it.
-        let display = screen.displays.max {
-            $0.frame.intersection(highlighted.frame).area < $1.frame.intersection(highlighted.frame).area
-        }
-        if let display { onPick(.window(highlighted, display)) }
+        if let display = screen.displays.showingMost(of: highlighted.frame) { onPick(.window(highlighted, display)) }
     }
 
     private func pickDisplay() {

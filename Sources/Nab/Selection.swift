@@ -21,10 +21,10 @@ nonisolated struct Selection: Equatable {
 
     /// Rounds each edge, not the size, so that neighbours always meet. May reach past the display.
     static func pixels(of area: CGRect, on display: CGRect, scale: CGFloat) -> CGRect {
-        let left = ((area.minX - display.minX) * scale).rounded()
-        let right = ((area.maxX - display.minX) * scale).rounded()
-        let bottom = ((area.minY - display.minY) * scale).rounded()
-        let top = ((area.maxY - display.minY) * scale).rounded()
+        // Halves always go up. `rounded()` sends them away from zero, which is another way on the display to the left.
+        func snapped(_ points: CGFloat) -> CGFloat { (points * scale + 0.5).rounded(.down) }
+        let (left, right) = (snapped(area.minX - display.minX), snapped(area.maxX - display.minX))
+        let (bottom, top) = (snapped(area.minY - display.minY), snapped(area.maxY - display.minY))
         return CGRect(
             x: left, y: (display.height * scale).rounded() - top, width: right - left, height: top - bottom
         )

@@ -24,39 +24,35 @@ import Testing
         return try #require(context.makeImage())
     }
 
-    private func cut(still: [String], own: [String]) throws -> [String]? {
+    private func picture(still: [String], own: [String]) async throws -> [String] {
         let frame = CGRect(x: 0, y: 0, width: still[0].count, height: still.count)
-        let display = FrozenDisplay(frame: frame, visibleFrame: frame, scale: 1, image: try image(still))
-        let selection = try #require(Selection(frame, on: frame, scale: 1))
-        guard let cut = Picture(cropping: display, to: selection, shapedBy: try image(own)) else { return nil }
-        let bytes = try #require(cut.image.dataProvider?.data as Data?)
-        return (0..<cut.image.height).map { row in
-            String((0..<cut.image.width).map { column in
-                let start = row * cut.image.bytesPerRow + column * 4
+        let display = FrozenDisplay(frame: frame, visibleFrame: frame, scale: 1, image: try image(still)), own = try image(own)
+        let picture = try #require(await ScreenFreezer.pictures(of: Window(id: 1, frame: frame), on: [display]) { _ in own }.first).image
+        let bytes = try #require(picture.dataProvider?.data as Data?)
+        return (0..<picture.height).map { row in
+            String((0..<picture.width).map { column in
+                let start = row * picture.bytesPerRow + column * 4
                 return Self.colors.first { $0.value == Array(bytes[start..<start + 4]) }?.key ?? "?"
             })
         }
     }
 
-    @Test func aSolidWindowIsTheStillWithoutWhatIsBehindItsCorners() throws {
-        let picture = try cut(
+    @Test func aSolidWindowIsTheStillWithoutWhatIsBehindItsCorners() async throws {
+        let picture = try await picture(
             still: ["bbwwb", "bwwwb", "wwxww", "wwwww", "bwwwb"],
             own: [".nNn.", "nNNNn", "NNNNN", "NNNNN", "nNNN."]
         )
         #expect(picture == [".hwh.", "hwwwh", "wwxww", "wwwww", "hwww."])
     }
 
-    @Test func aWindowTheStillShowsThingsThroughIsNotCutFromIt() throws {
-        // Something solid moved from left to right in a window that is clear otherwise.
-        #expect(try cut(still: ["wwbb", "wwbb"], own: ["..NN", "..NN"]) == nil)
-        #expect(try cut(still: ["bwbb", "wwbb", "bbbb"], own: ["....", ".NN.", "...."]) == nil)
-        // Half clear as a whole, or in a hole, or along a whole side.
-        #expect(try cut(still: ["xxxx", "xxxx"], own: ["nnnn", "nnnn"]) == nil)
-        #expect(try cut(still: ["wwww", "wxww"], own: ["NNNN", "NnNN"]) == nil)
-        let tall = 200
-        #expect(try cut(
-            still: Array(repeating: "xwww", count: tall), own: Array(repeating: "nNNN", count: tall)
-        ) == nil)
+    @Test func aWindowTheStillShowsThingsThroughIsNotCutFromIt() async throws {
+        // Something solid moved from left to right in a window that is clear otherwise. Half clear as a whole, or in a hole.
+        for (still, own) in [
+            (["wwbb", "wwbb"], ["..NN", "..NN"]), (["bwbb", "wwbb", "bbbb"], ["....", ".NN.", "...."]),
+            (["xxxx", "xxxx"], ["nnnn", "nnnn"]), (["wwww", "wxww"], ["NNNN", "NnNN"]),
+        ] {
+            #expect(try await picture(still: still, own: own) == own)
+        }
     }
 }
 
@@ -311,6 +307,11 @@ import Testing
         #expect(mac.asked == asked)
         // Also for who asks only now.
         #expect(await screen.pictures(of: try #require(screen.stack.windows.last)).isEmpty)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aWindowThatIsNotInTheQueueHasNoPictures() async {
+        let screen = FakeMac().screen(windows: 1)
+        #expect(await screen.pictures(of: Window(id: 2, frame: .zero)).isEmpty)
     }
 
     @Test func theWindowSomeoneWaitsForGoesNext() async throws {

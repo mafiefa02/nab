@@ -364,23 +364,27 @@ func failedCopy(_ reference: CGImage) async throws {
         return children(process, kAXWindowsAttribute).lazy.compactMap(find).first
     }
 
-    try open()
-    try drag(selection)
-    try key(kVK_ANSI_3)
-    try drag(at(400, 300), at(500, 400))
-    try drag(at(600, 300), at(700, 400))
-    let hog = Process()
-    hog.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
-    hog.arguments = ["hog", "\(app!.processIdentifier)"]
-    try hog.run()
-    pump(0.2)
-    try key(kVK_Return)
-    pump(1)
-    hog.terminate()
-    hog.waitUntilExit()
-    kill(app!.processIdentifier, SIGCONT)
-    _ = waitUntil(1.5) { alertButton() != nil }
-    let button = alertButton()
+    // The hog has to hit the moment between clearing the clipboard and writing to it, and sometimes misses.
+    var button: AXUIElement?
+    for _ in 1...3 where button == nil {
+        try open()
+        try drag(selection)
+        try key(kVK_ANSI_3)
+        try drag(at(400, 300), at(500, 400))
+        try drag(at(600, 300), at(700, 400))
+        let hog = Process()
+        hog.executableURL = URL(fileURLWithPath: CommandLine.arguments[0])
+        hog.arguments = ["hog", "\(app!.processIdentifier)"]
+        try hog.run()
+        pump(0.2)
+        try key(kVK_Return)
+        pump(1)
+        hog.terminate()
+        hog.waitUntilExit()
+        kill(app!.processIdentifier, SIGCONT)
+        _ = waitUntil(1.5) { alertButton() != nil }
+        button = alertButton()
+    }
     guard let button else {
         return check(false, "the copy could not be made to fail, so that path was not tested")
     }

@@ -4,7 +4,7 @@ Text, arrow, box and blur on the picture, in place. Only this part of Nab writes
 
 ## Sub-features
 - `marks`: each tool, all colours, on light and dark content
-- `outline`: O or its button, off at first, for the next mark, a drag under way and the text being typed. Marks already there keep theirs
+- `outline`: off at first. O or its button sets it for the next mark and a drag under way. While typing, only the button does, because O types its letter. Marks already there keep theirs
 - `same`: the copy equals the screen, marks included
 - `typing`: new lines, accents, editing and moving text
 - `history`: undo and redo

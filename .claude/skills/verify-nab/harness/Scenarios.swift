@@ -323,10 +323,24 @@ func outlines() async throws {
 
     let first = CGRect(x: 400, y: 380, width: 140, height: 80), second = first.offsetBy(dx: 240, dy: 0)
     var reference = try await grab()
-    /// How much of the line just outside the top of a box is not the picture under it. Only an edge reaches there.
+    /// How much of one row of pixels above a box is not the picture under it. Only an edge reaches there: the line
+    /// of the box ends 1.5 pt above it, the edge 2.5 pt. Whole pixels at 1x and 2x.
     func edge(_ box: CGRect, _ screen: CGImage) -> Double {
-        let line = pixels(CGRect(x: box.minX + 10, y: box.minY - 2.5, width: box.width - 20, height: 1))
+        let line = pixels(CGRect(x: box.minX + 10, y: box.minY - 2 - 1 / S, width: box.width - 20, height: 1 / S))
         return Double(difference(screen.cropping(to: line), reference.cropping(to: line), tolerance: 2)) / Double(line.width * line.height)
+    }
+    /// The pixels of a whole box that are not the picture under it.
+    func drawn(_ box: CGRect, _ screen: CGImage) -> Int {
+        let part = pixels(box.insetBy(dx: -4, dy: -4))
+        return difference(screen.cropping(to: part), reference.cropping(to: part), tolerance: 2)
+    }
+    /// The pixels around the red text at 400, 300 that became near white. On the dark pattern only its edge does that,
+    /// not the letters, the caret or the selection.
+    func textEdge(_ screen: CGImage) -> Int {
+        let area = pixels(CGRect(x: 390, y: 280, width: 170, height: 40))
+        let now = bytes(screen.cropping(to: area)!), before = bytes(reference.cropping(to: area)!)
+        func isWhite(_ all: [UInt8], _ p: Int) -> Bool { (0..<3).allSatisfy { all[p + $0] > 170 } }
+        return stride(from: 0, to: now.count, by: 4).count { isWhite(now, $0) && !isWhite(before, $0) }
     }
 
     for dark in [false, true] {
@@ -360,8 +374,12 @@ func outlines() async throws {
         let edges = (edge(first, both), edge(second, both))
         check(edges.0 == 0 && edges.1 > 0.8, "\(name): only the second box has an edge \(edges)")
         try key(kVK_ANSI_Z, .maskCommand)
-        check(same(button(both), button(try await seen())), "\(name): ⌘Z takes back the mark and not the switch")
+        let undone = try await seen()
+        check(drawn(second, both) > 0 && drawn(second, undone) == 0 && drawn(first, undone) > 0, "\(name): ⌘Z takes back only the last box")
+        check(same(button(both), button(undone)), "\(name): and not the switch")
         try key(kVK_ANSI_Z, shortcut)
+        let redone = try await seen()
+        check(same(marks(both), marks(redone)) && same(button(both), button(redone)), "\(name): ⇧⌘Z brings it back as it was")
         if !dark { try key(kVK_ANSI_O) } // off for the next round, on for what follows the last
         let copy = try copied { try key(kVK_Return) }
         check(same(copy?.cropping(to: pixels(CGRect(origin: .zero, size: unshaded.size))), marks(both)), "\(name): the copy has both, exactly as seen")
@@ -408,13 +426,21 @@ func outlines() async throws {
     try click(outlineButton.x, outlineButton.y)
     try move(1000, 700)
     let switched = try await seen()
-    check(!same(marks(typing), marks(switched)) && !same(button(typing), button(switched)), "the button gives the text being typed an edge")
-    try type(" too")
+    let edges = (textEdge(typing), textEdge(switched))
+    check(edges.0 == 0 && edges.1 > 200, "the button gives the text being typed an edge \(edges)")
+    check(!same(button(typing), button(switched)), "and lights up")
+    try type(" t")
+    let before = textEdge(try await seen())
+    try key(kVK_ANSI_O) // the real key, which `type` does not press. Only one: two stolen ones would cancel out
     let longer = try await seen()
-    check(!same(marks(switched), marks(longer)) && same(button(switched), button(longer)), "typing goes on, and the letter o is only a letter")
+    let after = textEdge(longer)
+    check(after > before + 30, "typing goes on, and the O key types its letter (\(before), then \(after))")
+    check(same(button(switched), button(longer)), "and leaves the switch alone")
     try key(kVK_Escape)
     try key(kVK_ANSI_O)
     check(same(button(typing), button(try await seen())), "O turns it off for the next mark")
+
+    // The text has an edge and the setting is off. The first click must change the text, the second also the setting.
     try click(430, 300)
     try move(1000, 700)
     check(same(button(switched), button(try await seen())), "a text that is opened again shows its own outline")
@@ -425,7 +451,18 @@ func outlines() async throws {
     try move(1000, 700)
     pump(0.1)
     try await save("outline-selected-off", around)
+    try key(kVK_RightArrow) // the colour of a selection would hide an edge
+    let cleared = try await seen()
+    check(textEdge(cleared) == 0 && same(button(typing), button(cleared)), "the button takes the edge off it (\(textEdge(cleared)))")
+    try click(outlineButton.x, outlineButton.y)
     try key(kVK_Escape)
+    try key(kVK_ANSI_3)
+    try drag(second)
+    try move(1000, 700)
+    let last = try await seen()
+    check(textEdge(last) > 200 && same(button(switched), button(last)), "and gives it back (\(textEdge(last)))")
+    check(edge(second, last) > 0.8, "and the next new mark follows that choice")
+    try key(kVK_ANSI_O)
     try key(kVK_Escape)
     closes("Escape closes, with the outline off")
 }

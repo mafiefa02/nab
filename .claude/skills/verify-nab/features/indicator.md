@@ -16,7 +16,9 @@ From the shortcut until the editor opens, a light in the colours of Nab shows th
 Preconditions: none beyond the doctor. `verify run windows` checks the colour at the round corners. The rest is for looking at, and not part of a plain `verify run`:
 - `_look`: pictures of every state, on a light and on a dark desktop
 - `_look-contrast`: the same with Increase Contrast
-- `_look-entrance`: films the entrance, without and with Reduce Motion. macOS gives up to 60 pictures a second
+- `_look-entrance`: films the entrance, without and with Reduce Motion, and over a square and a very round window. Step through the corners: the ring and the dark line have the same ones in every picture. macOS gives up to 60 pictures a second
+
+`EntranceTests` checks that a move over no window does not cut the entrance short.
 
 ## Gotchas
 - The windows lie below the cover, so that no picture has the menu bar or the Dock. The still does not show them, and a window appears once its own picture has come.

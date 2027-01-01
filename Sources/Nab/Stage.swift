@@ -299,6 +299,12 @@ final class OverlayView: NSView {
         light.frame = ring.hole.insetBy(dx: -(mask?.margin ?? 0), dy: -(mask?.margin ?? 0))
         light.mask?.frame = light.bounds
         show(mask, on: light)
+        // On its way, the light turns from one picture into another, and both need the same corners.
+        if let change = light.mask?.animation(forKey: Self.calming)?.copy() as? CABasicAnimation,
+           let strong = self.mask(.entering, of: ring, radius: radius) {
+            change.fromValue = strong.image
+            light.mask?.add(change, forKey: Self.calming)
+        }
     }
 
     private func mask(_ style: LightStyle, of ring: Ring, radius: CGFloat) -> LightMask? {
@@ -317,6 +323,8 @@ final class OverlayView: NSView {
     private static let easeOut = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
     private static let easeInOut = CAMediaTimingFunction(controlPoints: 0.77, 0, 0.175, 1)
     private static let entrance = 0.28
+    /// The change of the light around the target from strong to calm, which `round` has to find again.
+    private static let calming = "calming"
     /// The light on the edge of the display is strong when a capture starts, and calm when it stays.
     private static let edgeAtRest: Float = 0.6
 
@@ -346,7 +354,7 @@ final class OverlayView: NSView {
             if let mask = layer.mask { travel(mask, from: CGRect(origin: .zero, size: far.size)) }
         }
         if let strong = mask(.entering, of: ring, radius: max(0, keyline.cornerRadius - LightStyle.keyline)) {
-            light.mask?.add(animation("contents", from: strong.image, for: Self.entrance, Self.easeInOut), forKey: nil)
+            light.mask?.add(animation("contents", from: strong.image, for: Self.entrance, Self.easeInOut), forKey: Self.calming)
         }
     }
 

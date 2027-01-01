@@ -66,13 +66,37 @@ func look(_ arguments: [String]) async throws {
     }
 }
 
-/// Films the overlay as it opens: without and with Reduce Motion.
+/// Films the overlay as it opens: over a usual window without and with Reduce Motion, and over windows with other corners.
 func recordEntrance() async throws {
     try await withWindows { middle, _, _ in
-        for (name, arguments) in [("entrance", []), ("entrance-reduced", ["--reduce-motion"])] {
+        let content = middle.contentRect(forFrameRect: middle.frame)
+        /// White, without a title bar, so that its corners are as round as we say.
+        func bare(radius: CGFloat) -> NSWindow {
+            let window = NSWindow(contentRect: content, styleMask: .borderless, backing: .buffered, defer: false)
+            window.animationBehavior = .none
+            window.isReleasedWhenClosed = false
+            window.isOpaque = false
+            window.backgroundColor = .clear
+            let view = NSView()
+            view.wantsLayer = true
+            view.layer?.backgroundColor = .white
+            view.layer?.cornerRadius = radius
+            view.layer?.cornerCurve = .continuous
+            window.contentView = view
+            return window
+        }
+        let square = bare(radius: 0), round = bare(radius: 30)
+        defer { for window in [square, round] { window.orderOut(nil) } }
+        let films: [(String, NSWindow, [String])] = [
+            ("entrance", middle, []), ("entrance-reduced", middle, ["--reduce-motion"]),
+            ("entrance-square", square, []), ("entrance-round", round, []),
+        ]
+        for (name, window, arguments) in films {
+            middle.orderOut(nil)
+            window.orderFrontRegardless()
             stopApp()
             try launchApp(arguments: arguments)
-            try move(frame(middle).midX, frame(middle).midY)
+            try move(frame(window).midX, frame(window).midY)
             try await film(name) {
                 pump(0.4)
                 try open()
@@ -81,6 +105,7 @@ func recordEntrance() async throws {
                 closes("closed")
                 pump(0.2)
             }
+            window.orderOut(nil)
         }
     }
 }

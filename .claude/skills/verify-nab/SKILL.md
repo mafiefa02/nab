@@ -37,6 +37,8 @@ Scenarios are in `harness/Scenarios.swift`, helpers in `harness/Support.swift`. 
 - `key`, `type`, `click`, `drag` send real events, and only while the harness is the app in front. If another app comes to the front, the run stops.
 - `save` and `saveCopy` are the only ways to write a picture. They refuse if any window that is not ours is in it. Never write a picture another way.
 
+`launchApp(arguments:)` can start Nab with `--reduce-motion` or `--increase-contrast`. Never change these settings of the Mac.
+
 To add a check, extend a scenario and its file in `features/`.
 
 ## Alerts of macOS

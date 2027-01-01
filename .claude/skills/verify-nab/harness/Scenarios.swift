@@ -27,6 +27,10 @@ let scenarios: [String: Scenario] = [
     "_freeze-idle": Scenario(covered: false, body: freezeAfterIdle),
     "_freeze-memory": Scenario(covered: false, body: freezeMemory),
     "_freeze-layers": Scenario(covered: false, body: freezeLayers),
+    // Pictures of the capture indicator, to look at. See features/indicator.md.
+    "_look": Scenario(launches: false) { try await look([]) },
+    "_look-contrast": Scenario(launches: false) { try await look(["--increase-contrast"]) },
+    "_look-entrance": Scenario(launches: false, body: recordEntrance),
     // For prove-restore only.
     "_copy": Scenario(body: overwriteClipboard),
     "_broken": Scenario { try await overwriteClipboard(); throw Abort("broken on purpose") },
@@ -418,9 +422,17 @@ func windows() async throws {
         bytes(image.cropping(to: CGRect(x: x * S, y: y * S, width: 1, height: 1))!).prefix(3).map(Int.init)
     }
     let corners = [at(f.minX + 1, f.minY + 1), at(f.maxX - 2, f.minY + 1), at(f.minX + 1, f.maxY - 2), at(f.maxX - 2, f.maxY - 2)]
-    check(corners.allSatisfy { corner in
-        zip(colour(hovering, corner.x, corner.y), colour(reference, corner.x, corner.y)).allSatisfy { abs(Double($0) - Double($1) * 0.65) < 12 }
-    }, "outside the round corners of the highlighted window, the screen is dimmed")
+    // The fourth one is over the green window, where neither check would tell anything.
+    let onDesktop = corners.filter { !b.contains($0) }
+    check(onDesktop.count == 3 && onDesktop.allSatisfy { corner in
+        let was = colour(reference, corner.x, corner.y).reduce(0, +), now = colour(hovering, corner.x, corner.y).reduce(0, +)
+        return Double(now) < Double(was) * 0.8
+    }, "outside the round corners of the highlighted window, the screen is darker")
+    // Lime and mint both have much more green than one of the others.
+    check(onDesktop.allSatisfy { corner in
+        let now = colour(hovering, corner.x, corner.y)
+        return now[1] - min(now[0], now[2]) > 50
+    }, "and the light follows the round corners")
     let count = pasteboard.changeCount
     try click(f.midX, f.midY)
     pump(0.3)

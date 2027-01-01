@@ -30,9 +30,10 @@ final class Stage {
     init(_ screen: FrozenScreen, onCancel: @escaping () -> Void) {
         windows = screen.windows
         windows.start()
-        overlays = screen.displays.map(Overlay.init)
+        let frames = screen.displays.map(\.frame)
+        overlays = screen.displays.map { display in Overlay(display: display, beside: frames.filter { $0 != display.frame }) }
         self.onCancel = onCancel
-        keyboard = KeyboardPointer(displays: screen.displays.map(\.frame))
+        keyboard = KeyboardPointer(displays: frames)
         keyboard.onMove = { [weak self] in self?.pointerMoved(to: $0) }
         keyboard.onSpace = { [weak self] point in
             guard let input = self?.input else { return }
@@ -51,10 +52,9 @@ final class Stage {
         overlays.first { $0.frame == display.frame } ?? overlays[0]
     }
 
-    /// Outlines a global rect, which may cross displays, and dims the rest. Nil shows the plain still.
-    /// With `dimmed`, the rect is dimmed too, for a picture that is drawn on top of it.
-    func highlight(_ target: CGRect?, cornerRadius: CGFloat = 0, dimmed: Bool = false) {
-        for overlay in overlays { overlay.view.highlight(target, cornerRadius: cornerRadius, dimmed: dimmed) }
+    /// Lights up a global rect, which may cross displays, and dims the rest. Nil dims everything.
+    func highlight(_ target: CGRect?, as subject: Subject, cornerRadius: CGFloat = 0) {
+        for overlay in overlays { overlay.view.highlight(target, as: subject, cornerRadius: cornerRadius) }
     }
 
     /// Call when keys start to mean something else, or a held arrow would carry on.
@@ -120,8 +120,8 @@ final class Stage {
 final class Overlay: NSPanel {
     let view: OverlayView
 
-    init(display: FrozenDisplay) {
-        view = OverlayView(display: display)
+    init(display: FrozenDisplay, beside others: [CGRect]) {
+        view = OverlayView(display: display, beside: others)
         super.init(
             contentRect: display.frame, styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered, defer: false
@@ -155,15 +155,38 @@ final class OverlayView: NSView {
     fileprivate weak var stage: Stage?
 
     private let origin: CGPoint
+    /// The frames of the other displays.
+    private let others: [CGRect]
+    private let scale: CGFloat
     private let still: CGImage
+    private let comfort = Comfort.current
     private let dim = CALayer()
     /// The bright part: a piece of the still, or a window's own picture.
     private let lit = CALayer()
+    /// Coloured light on the edge of the display, while nothing is lit.
+    private let edge = CAGradientLayer()
+    /// The dark line outside the ring.
+    private let outline = CALayer()
+    /// The white ring.
     private let border = CALayer()
+    /// The coloured ring and its glow.
+    private let light = CAGradientLayer()
+    /// The dark line between the target and the ring.
+    private let keyline = CALayer()
     private let label: Label
+    private var ring: Ring?
+    private var hasEntered = false
 
-    fileprivate init(display: FrozenDisplay) {
+    private struct Ring {
+        let hole: CGRect
+        let inward: Sides
+        let light: LightStyle
+    }
+
+    fileprivate init(display: FrozenDisplay, beside others: [CGRect]) {
         origin = display.frame.origin
+        self.others = others
+        scale = display.scale
         still = display.image
         label = Label(scale: display.scale)
         super.init(frame: CGRect(origin: .zero, size: display.frame.size))
@@ -175,17 +198,32 @@ final class OverlayView: NSView {
         wantsLayer = true
 
         dim.frame = bounds
-        dim.backgroundColor = NSColor.black.withAlphaComponent(0.35).cgColor
+        dim.backgroundColor = NSColor.black.withAlphaComponent(comfort.increasesContrast ? 0.6 : 0.5).cgColor
         lit.masksToBounds = true
         lit.cornerCurve = .continuous
         lit.magnificationFilter = .nearest
-        border.cornerCurve = .continuous
+        edge.frame = bounds
+        for lines in [outline, border, keyline] { lines.cornerCurve = .continuous }
+        outline.borderColor = .black
         border.borderColor = .white
-        border.borderWidth = 1 / display.scale
-        for overlay in [dim, lit, border, label.layer] {
-            overlay.isHidden = true
-            base.addSublayer(overlay)
+        keyline.borderColor = NSColor.black.withAlphaComponent(0.6).cgColor
+        keyline.borderWidth = LightStyle.keyline
+        if comfort.increasesContrast {
+            edge.borderColor = .white
+            edge.borderWidth = 5
+        } else {
+            for colours in [edge, light] {
+                colours.colors = [Brand.lime.cgColor, Brand.mint.cgColor]
+                colours.startPoint = CGPoint(x: 0, y: 1)
+                colours.endPoint = CGPoint(x: 1, y: 0)
+                colours.mask = CALayer()
+                colours.mask?.contentsScale = scale
+            }
+            show(LightMask.mask(.display, scale: scale), on: edge)
+            edge.mask?.frame = bounds
         }
+        for overlay in [dim, lit, edge, outline, border, light, keyline, label.layer] { base.addSublayer(overlay) }
+        label.layer.isHidden = true
 
         addTrackingArea(NSTrackingArea(
             rect: .zero, options: [.activeAlways, .inVisibleRect, .cursorUpdate, .mouseMoved], owner: self
@@ -195,39 +233,123 @@ final class OverlayView: NSView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    fileprivate func highlight(_ target: CGRect?, cornerRadius: CGFloat, dimmed: Bool) {
+    fileprivate func highlight(_ target: CGRect?, as subject: Subject, cornerRadius: CGFloat) {
         withoutAnimation {
-            let part = target.map { $0.offsetBy(dx: -origin.x, dy: -origin.y).intersection(bounds) } ?? .null
+            // The light lands at once when the pointer moves on before it has closed in.
+            for layer in [edge, outline, border, light, light.mask, keyline] { layer?.removeAllAnimations() }
             label.layer.isHidden = true
-            dim.isHidden = target == nil
-            lit.isHidden = part.isEmpty || dimmed
-            border.isHidden = part.isEmpty
-            guard !part.isEmpty else { return }
-            lit.contents = still
-            lit.contentsRect = CGRect(
-                x: part.minX / bounds.width, y: part.minY / bounds.height,
-                width: part.width / bounds.width, height: part.height / bounds.height
-            )
-            lit.frame = part
-            lit.cornerRadius = cornerRadius
-            outline(part, cornerRadius: cornerRadius)
+            let isEdgeLit = subject == .window && (target == nil || comfort.increasesContrast)
+            edge.opacity = isEdgeLit ? 1 : 0
+            let part = target.map { $0.offsetBy(dx: -origin.x, dy: -origin.y).intersection(bounds) } ?? .null
+            lit.isHidden = part.isEmpty || subject == .picture
+            for layer in [outline, border, light, keyline] { layer.isHidden = part.isEmpty }
+            if let target, !part.isEmpty {
+                lit.contents = still
+                lit.contentsRect = CGRect(
+                    x: part.minX / bounds.width, y: part.minY / bounds.height,
+                    width: part.width / bounds.width, height: part.height / bounds.height
+                )
+                lit.frame = part
+                lit.cornerRadius = cornerRadius
+                surround(target, as: subject, cornerRadius: cornerRadius)
+            }
+            if !hasEntered, target != nil { enter() }
+            hasEntered = true
         }
     }
 
-    /// Swaps the lit piece of the still for a window's own picture.
+    /// Swaps the lit piece of the still for a window's own picture. The light stays where it is, or on its way.
     func show(_ picture: Picture) {
         withoutAnimation {
             lit.contents = picture.image
             lit.contentsRect = CGRect(x: 0, y: 0, width: 1, height: 1)
             lit.frame = picture.rect
             lit.cornerRadius = 0
-            outline(picture.rect, cornerRadius: picture.cornerRadius)
+            round(picture.cornerRadius)
         }
     }
 
-    private func outline(_ rect: CGRect, cornerRadius: CGFloat) {
-        border.frame = rect.insetBy(dx: -border.borderWidth, dy: -border.borderWidth)
-        border.cornerRadius = cornerRadius == 0 ? 0 : cornerRadius + border.borderWidth
+    private func surround(_ target: CGRect, as subject: Subject, cornerRadius: CGFloat) {
+        let style = LightStyle.of(subject, increasesContrast: comfort.increasesContrast)
+        let place = LightPlace(around: target, on: bounds.offsetBy(dx: origin.x, dy: origin.y), beside: others, reach: style.reach)
+        let hole = place.hole.offsetBy(dx: -origin.x, dy: -origin.y)
+        func put(_ line: CALayer, width: CGFloat, upTo outset: CGFloat) {
+            line.frame = hole.insetBy(dx: -outset, dy: -outset)
+            line.borderWidth = width
+        }
+        put(keyline, width: LightStyle.keyline, upTo: LightStyle.keyline)
+        put(border, width: style.ring, upTo: LightStyle.keyline + style.ring)
+        put(outline, width: style.outline, upTo: style.reach)
+        border.isHidden = subject != .picture && !comfort.increasesContrast
+        light.opacity = subject == .picture ? 0 : 1
+        if subject == .picture, !comfort.increasesContrast { light.add(animation("opacity", from: 1, for: 0.16, Self.easeOut), forKey: nil) }
+        // On its way out, the light is still that of what was picked.
+        ring = Ring(hole: hole, inward: place.inward, light: subject == .picture ? ring?.light ?? style : style)
+        round(cornerRadius)
+    }
+
+    private func round(_ cornerRadius: CGFloat) {
+        guard let ring else { return }
+        let radius = LightMask.radius(cornerRadius, fitting: ring.hole.size)
+        for line in [outline, border, keyline] {
+            line.cornerRadius = radius == 0 ? 0 : radius + ring.hole.minX - line.frame.minX
+        }
+        guard !comfort.increasesContrast else { return }
+        // A small target has no room for a glow that goes inwards.
+        let hasRoom = min(ring.hole.width, ring.hole.height) > 2 * ring.light.spread
+        let mask = LightMask.mask(ring.light, radius: radius, inward: hasRoom ? ring.inward : [], scale: scale)
+        light.frame = ring.hole.insetBy(dx: -(mask?.margin ?? 0), dy: -(mask?.margin ?? 0))
+        light.mask?.frame = light.bounds
+        show(mask, on: light)
+    }
+
+    private func show(_ mask: LightMask?, on light: CALayer) {
+        light.mask?.contents = mask?.image
+        light.mask?.contentsCenter = mask?.center ?? CGRect(x: 0, y: 0, width: 1, height: 1)
+    }
+
+    // MARK: Entrance
+
+    private static let easeOut = CAMediaTimingFunction(controlPoints: 0.23, 1, 0.32, 1)
+    private static let easeInOut = CAMediaTimingFunction(controlPoints: 0.77, 0, 0.175, 1)
+    private static let entrance = 0.28
+
+    /// Once per capture, light closes in from the edge of the display onto the target, so that nobody misses that it began.
+    private func enter() {
+        if !comfort.increasesContrast {
+            if comfort.reducesMotion {
+                let fade = CAKeyframeAnimation(keyPath: "opacity")
+                fade.values = [1, 1, 0]
+                fade.keyTimes = [0, 0.5, 1]
+                fade.duration = 0.5
+                edge.add(fade, forKey: nil)
+            } else {
+                edge.add(animation("opacity", from: 1, for: Self.entrance, Self.easeInOut), forKey: nil)
+            }
+        }
+        guard !comfort.reducesMotion, let hole = ring?.hole else { return }
+        let start = bounds.insetBy(dx: 4, dy: 4)
+        for layer in [outline, border, light, keyline] {
+            let far = CGRect(
+                x: start.minX + layer.frame.minX - hole.minX, y: start.minY + layer.frame.minY - hole.minY,
+                width: start.width + layer.frame.width - hole.width, height: start.height + layer.frame.height - hole.height
+            )
+            travel(layer, from: far)
+            if let mask = layer.mask { travel(mask, from: CGRect(origin: .zero, size: far.size)) }
+        }
+    }
+
+    private func travel(_ layer: CALayer, from frame: CGRect) {
+        layer.add(animation("position", from: CGPoint(x: frame.midX, y: frame.midY), for: Self.entrance, Self.easeInOut), forKey: nil)
+        layer.add(animation("bounds", from: CGRect(origin: .zero, size: frame.size), for: Self.entrance, Self.easeInOut), forKey: nil)
+    }
+
+    private func animation(_ key: String, from value: Any, for duration: Double, _ curve: CAMediaTimingFunction) -> CABasicAnimation {
+        let animation = CABasicAnimation(keyPath: key)
+        animation.fromValue = value
+        animation.duration = duration
+        animation.timingFunction = curve
+        return animation
     }
 
     func showSize(of selection: Selection, near pointer: CGPoint) {

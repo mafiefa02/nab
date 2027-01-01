@@ -4,7 +4,7 @@ The window under the pointer is highlighted. It is captured on its own, with cle
 
 ## Sub-features
 - `hover`, `click`, `tab`: highlight and pick, also a covered window
-- `preview`: the highlight has the window's round corners, and a covered window is shown whole
+- `preview`: the bright part and the light around it have the window's round corners, and a covered window is shown whole
 - `race`: racing over windows ends on the right one, without a queue of captures
 - `press`: a press with no move before it uses its own place, and a still pointer keeps the Tab choice
 - `display`: ⇧Return picks everything, menu bar included

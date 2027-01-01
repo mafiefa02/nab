@@ -11,6 +11,10 @@ enum Brand {
     static let onAccent = colour(light: 0xFFFFFF, dark: 0x0A1F18)
     /// The lifted piece. Too pale for text.
     static let shine = colour(light: 0x62A512, dark: 0xB8F34A)
+    /// The light of the capture overlay, from one corner to the other. The screen behind it is always dimmed, so these
+    /// are the dark values of `shine` and `accent` in both appearances.
+    static let lime = colour(light: 0xB8F34A, dark: 0xB8F34A)
+    static let mint = colour(light: 0x6FDDAE, dark: 0x6FDDAE)
 
     // MARK: Type
 

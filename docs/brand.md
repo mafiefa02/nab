@@ -27,6 +27,7 @@ Do not turn the mark or outline it. Apart from the app icon, do not put it insid
 | `accent` | `#0B6B49` | `#6FDDAE` | The one main button, and a pressed key |
 | `onAccent` | `#FFFFFF` | `#0A1F18` | Text on the accent |
 | `shine` | `#62A512` | `#B8F34A` | The lifted piece in the mark. Never text or a button. Light windows need the deeper green, because the lime disappears on white. |
+| `lime`, `mint` | `#B8F34A`, `#6FDDAE` | the same | The light of the capture overlay, from the top left to the bottom right. The screen behind it is always dimmed, so it has one pair of colours. |
 
 The app icon has its own background, `#1C8A62` to `#0A5B3E`, and `#164A38` to `#0B251C` in dark mode. Its piece is always `#B8F34A`.
 
@@ -47,13 +48,14 @@ Nab uses the system font, SF Pro. Nothing ships inside the app.
 - **Setup window.** Paper, ink, accent and the type above. The practice card is a picture that people keep, so it uses the same colours.
 - **Empty screenshots window.** The mark in colour, and the heading.
 - **Menu bar, Finder and alerts.** The icons only.
+- **Choosing what to capture.** A light in lime and mint surrounds the window under the pointer, the area that you drag, or the whole display when there is neither. It stays outside the target, except at the edge of the display, where there is no room. With Increase Contrast it is white.
 
 ## Where the brand stays out
 
-- **The capture overlay, the size label and the toolbar.** They stay neutral grey, white and black. Colour next to a picture changes how the picture looks.
+- **The editor, the size label and the toolbar.** They stay neutral grey, white and black. Colour next to a picture changes how the picture looks, so the light turns white as soon as the editor opens.
 - **The colours for marks.** Red, yellow, white and black are tools, not brand colours.
 - **The grid of past screenshots, and settings.** They use system colours. Selection, focus and switches follow the accent colour that you chose in macOS.
-- **Motion.** The overlay, the toolbar and the menu bar icon change at once, with no animation.
+- **Motion.** The toolbar and the menu bar icon change at once, and so does the light when the pointer moves. Only two things move. When a capture starts, the light closes in from the edge of the display in 280 ms, so that you notice it. When the editor opens, its colour fades in 160 ms. Neither makes you wait. With Reduce Motion, the light is in place from the start.
 
 ## Tone of voice
 

@@ -35,6 +35,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         _ = claimShortcut()
         updateStatusItem()
         controller.warmUp()
+        LightMask.warmUp()
         MainMenu.install(settings: #selector(showSettings), guide: #selector(openGuide), updates: updater?.menuItem())
         clearOldPictures()
         guide.startIfNeeded()

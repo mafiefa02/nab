@@ -14,6 +14,17 @@ struct BrandTests {
         }
     }
 
+    /// The overlay is always dark, so its light has the colours of a dark window.
+    @Test func theLightHasTheDarkColoursOfTheBrand() {
+        for (fixed, dynamic) in [(Brand.lime, Brand.shine), (Brand.mint, Brand.accent)] {
+            var dark: CGColor?
+            NSAppearance(named: .darkAqua)!.performAsCurrentDrawingAppearance { dark = dynamic.cgColor }
+            for name in [NSAppearance.Name.aqua, .darkAqua] {
+                NSAppearance(named: name)!.performAsCurrentDrawingAppearance { #expect(fixed.cgColor == dark) }
+            }
+        }
+    }
+
     private func contrast(_ a: NSColor, _ b: NSColor) -> CGFloat {
         let (light, dark) = (max(luminance(a), luminance(b)), min(luminance(a), luminance(b)))
         return (light + 0.05) / (dark + 0.05)
